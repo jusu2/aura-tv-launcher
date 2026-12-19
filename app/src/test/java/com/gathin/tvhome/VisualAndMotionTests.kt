@@ -1,0 +1,296 @@
+package com.gathin.tvhome
+
+import androidx.dynamicanimation.animation.SpringForce
+import androidx.dynamicanimation.animation.SpringFrames
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Random
+
+class ColorEngineTest {
+    @Test fun clampAccentHsvRespectsHeaderAndWallpaperRanges() {
+        val low = floatArrayOf(210f, 0.20f, 0.40f)
+        ColorEngine.clampAccentHsv(low, 0.55f, 0.82f, 0.88f)
+        assertEquals(210f, low[0], 0.001f)
+        assertEquals(0.55f, low[1], 0.001f)
+        assertEquals(0.88f, low[2], 0.001f)
+
+        val high = floatArrayOf(45f, 0.96f, 0.95f)
+        ColorEngine.clampAccentHsv(high, 0.58f, 0.82f, 0.88f)
+        assertEquals(0.82f, high[1], 0.001f)
+        assertEquals(0.95f, high[2], 0.001f)
+    }
+
+    @Test fun liftTowardsWhiteInterpolatesOpaqueChannels() {
+        val lifted = ColorEngine.liftTowardsWhite(0x80000000.toInt(), 0.5f)
+        assertEquals(0xFF7F7F7F.toInt(), lifted)
+        assertEquals(0xFFFFFFFF.toInt(), ColorEngine.liftTowardsWhite(0xFF102030.toInt(), 1.0f))
+        assertEquals(0xFF102030.toInt(), ColorEngine.liftTowardsWhite(0xFF102030.toInt(), 0.0f))
+    }
+
+    @Test fun mixRgbClampsExtrapolation() {
+        assertEquals(0xFF808080.toInt(), ColorEngine.mixRgb(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f))
+        assertEquals(0xFFFFFFFF.toInt(), ColorEngine.mixRgb(0xFF000000.toInt(), 0xFF808080.toInt(), 3.0f))
+        assertEquals(0xFF000000.toInt(), ColorEngine.mixRgb(0xFF808080.toInt(), 0xFFFFFFFF.toInt(), -2.0f))
+    }
+
+    @Test fun lerpArgbInterpolatesAllChannelsWithClamping() {
+        assertEquals(0x20406080, ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 0f))
+        assertEquals(0xA0C0E000.toInt(), ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 1f))
+        assertEquals(0x6080A040, ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 0.5f))
+        assertEquals(0x20406080, ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), -1f))
+        assertEquals(0xA0C0E000.toInt(), ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 2f))
+    }
+}
+
+class FocusAnchorTest {
+    @Test fun aScrollDoesNotMoveTheSpringDestinationInContentSpace() {
+        val anchor = FocusAnchor()
+        anchor.reset(400f, 800f)
+        anchor.scrollBy(0, 317)
+        assertEquals(483f, anchor.y, 0f)
+        assertEquals(800f, anchor.contentY(), 0f)
+        assertFalse(anchor.moveTo(400f, 483f))
+    }
+
+    @Test fun switchingTilesMidScrollUsesTheNewTileWithoutLosingScrollOffset() {
+        val anchor = FocusAnchor()
+        anchor.reset(400f, 800f)
+        anchor.scrollBy(0, 200)
+        assertTrue(anchor.moveTo(800f, 900f))
+        assertEquals(1100f, anchor.contentY(), 0f)
+        anchor.scrollBy(0, -100)
+        assertEquals(1100f, anchor.contentY(), 0f)
+        assertEquals(1000f, anchor.y, 0f)
+    }
+
+    @Test fun horizontalAndVerticalScrollCanReverseIndependently() {
+        val anchor = FocusAnchor()
+        anchor.reset(300f, 700f)
+        anchor.scrollBy(200, 100)
+        anchor.scrollBy(-50, -40)
+        assertEquals(300f, anchor.contentX(), 0f)
+        assertEquals(700f, anchor.contentY(), 0f)
+        assertEquals(150f, anchor.x, 0f)
+        assertEquals(640f, anchor.y, 0f)
+    }
+
+    @Test fun returningFromAnotherWindowDoesNotInheritOldScrollCoordinates() {
+        val anchor = FocusAnchor()
+        anchor.reset(300f, 700f)
+        anchor.scrollBy(100, 300)
+        anchor.reset(100f, 200f)
+        assertEquals(100f, anchor.contentX(), 0f)
+        assertEquals(200f, anchor.contentY(), 0f)
+        assertFalse(anchor.moveTo(100.2f, 200.3f))
+        assertTrue(anchor.moveTo(102f, 202f))
+    }
+}
+
+/** glass_style from config.xml or a theme: rim or halo by name, glass for anything else. */
+class GlassStyleTest {
+    @Test fun rimByNameAnyCase() {
+        assertEquals(Config.GLASS_RIM, Config.glassStyle("rim"))
+        assertEquals(Config.GLASS_RIM, Config.glassStyle(" Rim "))
+    }
+
+    @Test fun haloByNameAnyCase() {
+        assertEquals(Config.GLASS_HALO, Config.glassStyle("halo"))
+        assertEquals(Config.GLASS_HALO, Config.glassStyle("HALO "))
+    }
+
+    @Test fun anythingElseIsGlass() {
+        assertEquals(Config.GLASS_DEFAULT, Config.glassStyle("glass"))
+        assertEquals(Config.GLASS_DEFAULT, Config.glassStyle(""))
+        assertEquals(Config.GLASS_DEFAULT, Config.glassStyle(null))
+        assertEquals(Config.GLASS_DEFAULT, Config.glassStyle("frosted"))
+    }
+}
+
+/** glow_style from config.xml or a theme: horizon by name, radial for anything else. */
+class GlowStyleTest {
+    @Test fun horizonByNameAnyCase() {
+        assertEquals(Config.GLOW_HORIZON, Config.glowStyle("horizon"))
+        assertEquals(Config.GLOW_HORIZON, Config.glowStyle(" Horizon "))
+    }
+
+    @Test fun anythingElseIsRadial() {
+        assertEquals(Config.GLOW_RADIAL, Config.glowStyle("radial"))
+        assertEquals(Config.GLOW_RADIAL, Config.glowStyle(""))
+        assertEquals(Config.GLOW_RADIAL, Config.glowStyle(null))
+        assertEquals(Config.GLOW_RADIAL, Config.glowStyle("aurora"))
+    }
+}
+
+class HeroArtBlurTest {
+    @Test fun slidingWindowMatchesOriginalAtEdgesAndForBothDirections() {
+        val random = Random(4921L)
+        for (width in intArrayOf(1, 2, 7, 19)) {
+            for (height in intArrayOf(1, 3, 11)) {
+                val source = IntArray(width * height) { random.nextInt() }
+                for (radius in intArrayOf(0, 1, 2, 3)) {
+                    for (horizontal in booleanArrayOf(true, false)) {
+                        val actual = IntArray(source.size)
+                        HeroArt.boxBlur(source, actual, width, height, radius, horizontal)
+                        assertArrayEquals(naive(source, width, height, radius, horizontal), actual)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun naive(src: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean): IntArray {
+        val result = IntArray(src.size)
+        val lines = if (horizontal) height else width
+        val length = if (horizontal) width else height
+        val span = radius * 2 + 1
+        for (line in 0 until lines) {
+            for (i in 0 until length) {
+                var red = 0
+                var green = 0
+                var blue = 0
+                for (k in -radius..radius) {
+                    val j = (i + k).coerceIn(0, length - 1)
+                    val pixel = if (horizontal) src[line * width + j] else src[j * width + line]
+                    red += (pixel ushr 16) and 255
+                    green += (pixel ushr 8) and 255
+                    blue += pixel and 255
+                }
+                result[if (horizontal) line * width + i else i * width + line] =
+                    0xFF000000.toInt() or ((red / span) shl 16) or ((green / span) shl 8) or (blue / span)
+            }
+        }
+        return result
+    }
+}
+
+/** Reduced motion's spring: no bounce, and settled within 5 frames at 60 Hz for any move on a 1080p screen. */
+class MotionTest {
+    @Test fun reducedSpringSettlesWithinFiveFrames() {
+        for (px in floatArrayOf(50f, 150f, 300f, 600f, 1000f, 1920f)) {
+            val frames = SpringFrames.toSettle(
+                Motion.REDUCED_STIFFNESS,
+                SpringForce.DAMPING_RATIO_NO_BOUNCY,
+                Motion.REDUCED_MIN_CHANGE,
+                px
+            )
+            assertTrue("$px px took $frames frames", frames <= 5)
+        }
+    }
+
+    @Test fun reducedAnimationsLastAtMost100ms() {
+        assertTrue(Motion.REDUCED_MS <= 100)
+        assertEquals(Motion.REDUCED_MS, Motion.duration(true, Motion.POPUP_DROP_IN_MS))
+        assertEquals(Motion.POPUP_DROP_IN_MS, Motion.duration(false, Motion.POPUP_DROP_IN_MS))
+    }
+
+    @Test fun highlightSpringSpecsAreUnifiedAcrossModes() {
+        assertEquals(Motion.HIGHLIGHT_OVERSHOOT_STIFFNESS_ADV, Motion.highlightStiffness(true, true), 0.01f)
+        assertEquals(Motion.HIGHLIGHT_OVERSHOOT_STIFFNESS, Motion.highlightStiffness(true, false), 0.01f)
+        assertEquals(Motion.HIGHLIGHT_CRISP_STIFFNESS_ADV, Motion.highlightStiffness(false, true), 0.01f)
+        assertEquals(Motion.HIGHLIGHT_CRISP_STIFFNESS, Motion.highlightStiffness(false, false), 0.01f)
+        assertEquals(1f, Motion.highlightDamping(false, true), 0.001f)
+        assertEquals(Motion.HIGHLIGHT_OVERSHOOT_DAMPING_ADV, Motion.highlightDamping(true, true), 0.001f)
+        assertTrue(Motion.SHEEN_SWEEP_MS > 0 && Motion.SHEEN_SWEEP_MS <= 400)
+        assertTrue(Motion.DOCK_LIGHT_STIFFNESS > 0f && Motion.TILE_TILT_DAMPING > 0f)
+    }
+}
+
+/** Plain JVM tests for the sunset palette: anchors, interpolation and clamping. */
+class SkyTest {
+    @Test fun nightLooksTheSameAtBothEndsOfTheDay() {
+        val first = Sky.at(0)
+        val last = Sky.at(1439)
+        assertEquals(first.top, last.top)
+        assertEquals(first.mid, last.mid)
+        assertEquals(first.bottom, last.bottom)
+        assertEquals(0, last.sun)
+    }
+
+    @Test fun glowPeaksAtSunriseAndSunset() {
+        assertTrue(Sky.at(450).sun > Sky.at(780).sun) // 07:30 sunrise vs 13:00 day
+        assertTrue(Sky.at(1140).sun > Sky.at(1260).sun) // 19:00 sunset vs 21:00 dusk
+        assertTrue(Sky.at(1140).sun > Sky.at(450).sun) // the evening is the warmest moment
+        assertEquals(0, Sky.at(60).sun)
+        assertEquals(0, Sky.at(1400).sun)
+    }
+
+    @Test fun theGlowTracksTheSunFromLeftToRight() {
+        assertTrue(Sky.at(390).sunX < Sky.at(780).sunX)
+        assertTrue(Sky.at(780).sunX < Sky.at(1140).sunX)
+        assertTrue(Sky.at(780).sunX > 0.4f && Sky.at(780).sunX < 0.6f) // midday is near the centre
+    }
+
+    @Test fun coloursInterpolateBetweenAnchors() {
+        val dawn = Sky.at(390)
+        val sunrise = Sky.at(450)
+        val half = Sky.at(420)
+        assertEquals(Sky.lerpColor(dawn.top, sunrise.top, 0.5f), half.top)
+        assertNotEquals(dawn.top, half.top)
+        assertNotEquals(sunrise.top, half.top)
+    }
+
+    @Test fun timeIsClampedAndAnsweredEveryMinuteOfTheDay() {
+        assertEquals(Sky.at(0).top, Sky.at(-30).top)
+        assertEquals(Sky.at(1440).top, Sky.at(4000).top)
+        for (minute in 0 until 1440 step 5) {
+            val p = Sky.at(minute)
+            val top = luma(p.top)
+            val mid = luma(p.mid)
+            // The header and the clock sit on the top two thirds; they stay on dark ground all day.
+            assertTrue("top too bright at $minute", top < 0.4)
+            assertTrue("mid too bright at $minute", mid < 0.4)
+        }
+        assertEquals(1439, Sky.minuteOfDay(23, 59))
+        assertEquals(0, Sky.minuteOfDay(0, 0))
+    }
+
+    /** Rough relative brightness of an opaque ARGB colour, 0 to 1. */
+    private fun luma(color: Int): Double =
+        (0.2126 * ((color shr 16) and 0xFF) + 0.7152 * ((color shr 8) and 0xFF) + 0.0722 * (color and 0xFF)) / 255.0
+}
+
+class TileMotionTest {
+    @Test fun neighborInfluenceDecaysByDistance() {
+        assertEquals(0f, TileMotion.influence(0, -1), 0.001f)
+        assertEquals(1f, TileMotion.influence(2, 2), 0.001f)
+        assertEquals(0.32f, TileMotion.influence(1, 2), 0.001f)
+        assertEquals(0.32f, TileMotion.influence(3, 2), 0.001f)
+        assertEquals(0.06f, TileMotion.influence(0, 2), 0.001f)
+        assertEquals(0f, TileMotion.influence(5, 2), 0.001f)
+    }
+
+    @Test fun directionalTiltIsBounded() {
+        assertEquals(0f, TileMotion.tiltDegrees(0f), 0.001f)
+        assertEquals(TileMotion.MAX_TILT_DEG, TileMotion.tiltDegrees(2.5f), 0.001f)
+        assertEquals(-TileMotion.MAX_TILT_DEG, TileMotion.tiltDegrees(-2.5f), 0.001f)
+        assertEquals(TileMotion.MAX_TILT_DEG * 0.5f, TileMotion.tiltDegrees(0.5f), 0.001f)
+    }
+
+    @Test fun innerParallaxStaysWithinMaxPx() {
+        assertEquals(5f, TileMotion.parallaxOffset(1.8f, 5f), 0.001f)
+        assertEquals(-5f, TileMotion.parallaxOffset(-1.8f, 5f), 0.001f)
+        assertEquals(-2.5f, TileMotion.parallaxOffset(-0.5f, 5f), 0.001f)
+    }
+}
+
+/** Plain JVM tests for fade_rows: how tall the fade at the grid's top edge is for a given scroll. */
+class TopFadeTest {
+    @Test fun theDockAtRestIsUntouched() {
+        assertEquals(0f, TopFade.height(0, 72f), 0f)
+        assertEquals(0f, TopFade.height(-5, 72f), 0f) // an overscroll never fades anything
+    }
+
+    @Test fun theFadeGrowsInWithTheFirstPixelsOfScrolling() {
+        assertEquals(10f, TopFade.height(10, 72f), 0f)
+        assertEquals(71f, TopFade.height(71, 72f), 0f)
+    }
+
+    @Test fun thenItStaysAtItsFullLength() {
+        assertEquals(72f, TopFade.height(72, 72f), 0f)
+        assertEquals(72f, TopFade.height(5000, 72f), 0f)
+    }
+}

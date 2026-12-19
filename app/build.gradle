@@ -1,0 +1,77 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// Release credentials are supplied by the build environment, never committed to the repository.
+def signingEnvironment = ['AURA_KEYSTORE_PATH', 'AURA_KEYSTORE_PASSWORD', 'AURA_KEY_ALIAS', 'AURA_KEY_PASSWORD']
+def releaseSigning = signingEnvironment.collectEntries { [(it): providers.environmentVariable(it).orNull] }
+def hasReleaseSigning = releaseSigning.values().every { it != null && !it.isEmpty() }
+if (releaseSigning.values().any { it != null } && !hasReleaseSigning) {
+    throw new GradleException('Release signing requires all four AURA_KEYSTORE_* / AURA_KEY_* variables.')
+}
+
+android {
+    namespace 'com.gathin.tvhome'
+    compileSdk 34
+
+    defaultConfig {
+        // Opt-in identity for firmware with a package-name HOME allowlist; see docs/devices/xiaomi-mitv-aetp0-dofus.md.
+        applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
+        minSdk 26
+        targetSdk 34
+        versionCode 10
+        versionName '3.1'
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            production {
+                storeFile file(releaseSigning.AURA_KEYSTORE_PATH)
+                storePassword releaseSigning.AURA_KEYSTORE_PASSWORD
+                keyAlias releaseSigning.AURA_KEY_ALIAS
+                keyPassword releaseSigning.AURA_KEY_PASSWORD
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8 strips and optimises the code (AndroidX included): smaller APK, faster start on a slow TV CPU.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Without production credentials this artifact stays unsigned, never debug-signed silently.
+            if (hasReleaseSigning) signingConfig signingConfigs.production
+        }
+        sideload {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+
+    packagingOptions {
+        resources {
+            // Kotlin metadata pulled in by stdlib/AndroidX; this launcher never uses Kotlin reflection.
+            excludes += ['kotlin/**', 'kotlin-tooling-metadata.json', 'META-INF/*.version', 'META-INF/*.kotlin_module', 'DebugProbesKt.bin']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += ['-Xlambdas=indy']
+    }
+}
+
+dependencies {
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
+    // Test only (never in the APK): plain JVM tests for the module card validators, src/test.
+    testImplementation 'junit:junit:4.13.2'
+}

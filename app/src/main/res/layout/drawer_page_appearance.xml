@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pageAppearance"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="none"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="2dp"
+        android:paddingBottom="10dp"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <TextView
+            android:id="@+id/backAppearance"
+            style="@style/DrawerBackPill"
+            android:drawableStart="@drawable/ic_drawer_back"
+            android:drawablePadding="4dp"
+            android:text="@string/drawer_back"
+            android:textColor="@color/glass_accent"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_grid" />
+
+        <!-- Columns Segmented Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/drawer_row_bg"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/columns_label"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/columnsRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/columns4" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="4" />
+                <TextView android:id="@+id/columns5" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="5" />
+                <TextView android:id="@+id/columns6" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="6" />
+                <TextView android:id="@+id/columns7" style="@style/DrawerSegmentButton" android:text="7" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Rows Below Dock Segmented Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/drawer_row_bg"
+            android:padding="12dp"
+            android:layout_marginBottom="4dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/rows_below_dock_label"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/rowsRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/rows0" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="0" />
+                <TextView android:id="@+id/rows1" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="1" />
+                <TextView android:id="@+id/rows2" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="2" />
+                <TextView android:id="@+id/rows3" style="@style/DrawerSegmentButton" android:text="3" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_glass_cards" />
+
+        <!-- Inline Stepper: Dock Transparency -->
+        <LinearLayout
+            android:id="@+id/dockTransparencyChoice"
+            style="@style/DrawerStepperRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/drawer_dock_transparency_short"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/dockTransparencyValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/drawer_pill_bg"
+                    android:textColor="@color/glass_accent"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.InlineStepperTrackView
+                android:id="@+id/dockTransparencyTrack"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:layout_marginTop="7dp" />
+        </LinearLayout>
+
+        <!-- Inline Stepper: Card Corner Radius -->
+        <LinearLayout
+            android:id="@+id/cardCornerRadiusChoice"
+            style="@style/DrawerStepperRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/card_corner_radius_label"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/cardCornerRadiusValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/drawer_pill_bg"
+                    android:textColor="@color/glass_accent"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.InlineStepperTrackView
+                android:id="@+id/cardCornerRadiusTrack"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:layout_marginTop="7dp" />
+        </LinearLayout>
+
+        <!-- Inline Stepper: Card Spacing -->
+        <LinearLayout
+            android:id="@+id/cardSpacingChoice"
+            style="@style/DrawerStepperRow">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/card_spacing_label"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/cardSpacingValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/drawer_pill_bg"
+                    android:textColor="@color/glass_accent"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.InlineStepperTrackView
+                android:id="@+id/cardSpacingTrack"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:layout_marginTop="7dp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

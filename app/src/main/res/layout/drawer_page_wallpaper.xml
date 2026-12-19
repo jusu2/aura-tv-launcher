@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pageWallpaper"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="none"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="2dp"
+        android:paddingBottom="10dp"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <TextView
+            android:id="@+id/backWallpaper"
+            style="@style/DrawerBackPill"
+            android:drawableStart="@drawable/ic_drawer_back"
+            android:drawablePadding="4dp"
+            android:text="@string/drawer_back"
+            android:textColor="@color/glass_accent"
+            android:textSize="13sp" />
+
+        <!-- Ambient Wallpaper Hero Preview Card -->
+        <FrameLayout
+            android:id="@+id/wallpaperPreviewCard"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/drawer_row_bg">
+
+            <ImageView
+                android:id="@+id/wallpaperPreviewImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:contentDescription="@null" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/drawer_preview_scrim" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:gravity="bottom"
+                android:padding="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
+                    android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/wallpaperPreviewTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:ellipsize="end"
+                        android:textColor="@color/glass_text"
+                        android:textSize="14sp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/drawer_wallpaper_preview_hint"
+                        android:textColor="@color/glass_text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/wallpaperNextAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:gravity="center_vertical"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="12dp"
+                    android:drawableStart="@drawable/ic_drawer_next"
+                    android:drawablePadding="5dp"
+                    android:background="@drawable/drawer_seg_bg"
+                    android:text="@string/drawer_wallpaper_next_short"
+                    android:textColor="@color/glass_text"
+                    android:textSize="12sp"
+                    android:focusable="true"
+                    android:clickable="true" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_wallpaper_source" />
+
+        <LinearLayout
+            android:id="@+id/wallpaperChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/wallpaper_source_label"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/wallpaperSourceValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textColor="@color/glass_accent"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_drawer_chevron"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/wallpaperControlsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <LinearLayout
+                android:id="@+id/wallpaperIntervalChoice"
+                style="@style/DrawerCardRow"
+                android:layout_marginBottom="4dp">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/wallpaper_rotation_label"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/wallpaperIntervalValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/drawer_pill_bg"
+                    android:textColor="@color/glass_accent"
+                    android:textSize="12sp" />
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_drawer_chevron"
+                    android:contentDescription="@null" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_wallpaper_cache" />
+
+        <LinearLayout
+            android:id="@+id/localVideoChoice"
+            style="@style/DrawerCardRow">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/drawer_local_video_title"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/localVideoSummary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:textColor="@color/glass_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_drawer_chevron"
+                android:contentDescription="@null" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,18 @@
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea/
+.DS_Store
+/build
+app/build
+/captures
+.externalNativeBuild
+.cxx
+__pycache__/
+*.pyc
+
+# Signing material belongs outside source control.
+*.jks
+*.keystore
+keystore.properties

@@ -1,0 +1,87 @@
+@file:JvmName("RuntimeInfra")
+
+package com.gathin.tvhome
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import com.gathin.tvhome.core.AppExecutors
+import java.lang.ref.WeakReference
+import java.util.ArrayDeque
+import java.util.concurrent.Executor
+
+/** Process entrypoint that prewarms Config and app customizations off the main thread. */
+class AuraApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Config.preloadAsync(this)
+        AppCustomizationManager.preloadAsync(this)
+    }
+}
+
+/** Compile-time stripped debug logger keeping production warnings and errors observable. */
+object AuraLog {
+    private const val DEBUG = false
+    fun init(context: Context?) = Unit
+    fun d(tag: String, msg: String) { if (DEBUG) Log.d(tag, msg) }
+    fun w(tag: String, msg: String) { Log.w(tag, msg) }
+    fun w(tag: String, msg: String, t: Throwable?) { Log.w(tag, msg, t) }
+    fun e(tag: String, msg: String, t: Throwable?) { Log.e(tag, msg, t) }
+}
+
+/** Serial latest-wins task lane backed by a shared Executor (zero per-component OS threads). */
+internal class LatestTaskExecutor private constructor(private val delegate: Executor) : Executor {
+    private val queue = ArrayDeque<Runnable>(2)
+    private var running = false
+    private var shutdown = false
+
+    constructor(@Suppress("UNUSED_PARAMETER") ignoredName: String) : this(AppExecutors.io())
+
+    @Synchronized override fun execute(task: Runnable?) {
+        if (shutdown || task == null) return
+        queue.addLast(task)
+        scheduleNextLocked()
+    }
+
+    @Synchronized fun executeLatest(task: Runnable?) {
+        if (shutdown || task == null) return
+        queue.clear()
+        queue.addLast(task)
+        scheduleNextLocked()
+    }
+
+    @Synchronized fun cancelPending() = queue.clear()
+    @Synchronized fun shutdownNow() { shutdown = true; queue.clear() }
+
+    private fun scheduleNextLocked() {
+        if (running || queue.isEmpty() || shutdown) return
+        val next = queue.pollFirst() ?: return
+        running = true
+        delegate.execute {
+            try { next.run() } finally { onTaskFinished() }
+        }
+    }
+
+    @Synchronized private fun onTaskFinished() {
+        running = false
+        scheduleNextLocked()
+    }
+
+    companion object {
+        fun on(delegate: Executor) = LatestTaskExecutor(delegate)
+    }
+}
+
+/** Leak-free in-process bridge between floating Settings drawer and visible MainActivity behind it. */
+internal object SettingsLiveBridge {
+    fun interface Listener { fun onLiveSettingsChanged() }
+
+    private var activeListener = WeakReference<Listener>(null)
+    @Volatile private var overlayOpen = false
+
+    fun register(listener: Listener?) { activeListener = WeakReference(listener) }
+    fun unregister(listener: Listener?) { if (activeListener.get() === listener) activeListener.clear() }
+    fun setOverlayOpen(open: Boolean) { overlayOpen = open }
+    fun isOverlayOpen(): Boolean = overlayOpen
+    fun notifyChanged() { activeListener.get()?.onLiveSettingsChanged() }
+}

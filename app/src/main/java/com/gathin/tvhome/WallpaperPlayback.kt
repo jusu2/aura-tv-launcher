@@ -1,0 +1,759 @@
+@file:JvmName("WallpaperPlayback")
+
+package com.gathin.tvhome
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.PorterDuff
+import android.graphics.drawable.BitmapDrawable
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.text.TextUtils
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.PixelCopy
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import com.gathin.tvhome.core.AppExecutors
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import kotlin.math.roundToInt
+
+/** Video wallpaper SurfaceView; all MediaPlayer lifecycle calls run serially on one HandlerThread. */
+class VideoWallpaperSurface(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
+    MediaPlayer.OnPreparedListener, MediaPlayer.OnCompletionListener, MediaPlayer.OnErrorListener,
+    MediaPlayer.OnInfoListener, MediaPlayer.OnSeekCompleteListener {
+
+    fun interface OnFrameRenderedListener { fun onFirstFrameRendered() }
+    fun interface OnVideoCompletedListener { fun onVideoCompleted() }
+
+    private val main = AppExecutors.main()
+    private val playerThread = HandlerThread("video-wallpaper").apply { start() }
+    private val worker = Handler(playerThread.looper)
+    private val preparation = VideoPrepareState()
+    private val resumePoint = VideoResumePoint()
+    private var player: MediaPlayer? = null
+    private var playerSource: String? = null
+    private var playerRequest = 0
+    private var playerPrepared = false
+    private var playerSeeking = false
+    private var seekOnPrepare = 0L
+    @Volatile private var renderedFirstFrame = false
+    @Volatile private var currentSource: String? = null
+    @Volatile private var surfaceAvailable = false
+    @Volatile private var resumed = false
+    @Volatile private var destroyed = false
+    @Volatile private var frameListener: OnFrameRenderedListener? = null
+    @Volatile private var completionListener: OnVideoCompletedListener? = null
+    @Volatile private var errorListener: Runnable? = null
+    @Volatile private var suspendedListener: Runnable? = null
+
+    private val finishResumeSeek = Runnable {
+        val p = player; if (playerSeeking && p != null) onSeekComplete(p)
+    }
+
+    init {
+        holder.addCallback(this)
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun setOnFrameRenderedListener(l: OnFrameRenderedListener?) { frameListener = l }
+    fun setOnVideoCompletedListener(l: OnVideoCompletedListener?) { completionListener = l }
+    fun setOnPlaybackErrorListener(l: Runnable?) { errorListener = l }
+    internal fun setOnPlaybackSuspendedListener(l: Runnable?) { suspendedListener = l }
+    internal fun hasSource(source: String?) = source != null && source == currentSource
+
+    fun setVideoUri(uriOrPath: String?) {
+        if (destroyed) return
+        val source = uriOrPath?.trim().orEmpty()
+        if (source.isEmpty()) { stop(); return }
+        if (source == currentSource) { resume(); return }
+        currentSource = source; resumed = true; preparePlayer(source, false)
+    }
+
+    private fun preparePlayer(source: String, restoring: Boolean) {
+        if (destroyed) return
+        val req = preparation.begin()
+        worker.removeCallbacksAndMessages(null)
+        worker.post {
+            if (destroyed || !preparation.current(req)) return@post
+            releasePlayer()
+            seekOnPrepare = if (restoring) resumePoint.take(source) else 0L
+            if (!restoring) resumePoint.clear()
+            try {
+                val next = MediaPlayer().apply {
+                    player = this; playerSource = source; playerRequest = req
+                    setOnPreparedListener(this@VideoWallpaperSurface)
+                    setOnCompletionListener(this@VideoWallpaperSurface)
+                    setOnErrorListener(this@VideoWallpaperSurface)
+                    setOnInfoListener(this@VideoWallpaperSurface)
+                    setOnSeekCompleteListener(this@VideoWallpaperSurface)
+                    setVolume(0f, 0f)
+                    isLooping = completionListener == null
+                    when {
+                        source.startsWith("http://") || source.startsWith("https://") -> setDataSource(source)
+                        source.startsWith("content://") -> setDataSource(context.applicationContext, Uri.parse(source))
+                        else -> {
+                            val path = (if (source.startsWith("file://")) Uri.parse(source).path else source) ?: throw IOException("Invalid video path")
+                            val f = File(path).takeIf { it.isFile && it.canRead() } ?: throw IOException("Unreadable video: $source")
+                            FileInputStream(f).use { setDataSource(it.fd) }
+                        }
+                    }
+                }
+                if (destroyed || !preparation.finish(req)) { releasePlayer(); return@post }
+                if (surfaceAvailable && holder.surface.isValid) next.setDisplay(holder)
+                next.prepareAsync()
+            } catch (e: Exception) {
+                releasePlayer()
+                if (preparation.finish(req) || preparation.current(req)) reportError(req, e)
+            }
+        }
+    }
+
+    override fun onPrepared(mp: MediaPlayer) {
+        val req = playerRequest
+        if (mp !== player || destroyed || !preparation.current(req)) return
+        playerPrepared = true
+        runCatching { mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING) }
+        if (seekOnPrepare > 0) {
+            try { playerSeeking = true; mp.seekTo(seekOnPrepare, MediaPlayer.SEEK_CLOSEST); worker.postDelayed(finishResumeSeek, 2000L); return }
+            catch (_: RuntimeException) { playerSeeking = false; seekOnPrepare = 0 }
+        }
+        startPrepared(mp, req)
+    }
+
+    override fun onSeekComplete(mp: MediaPlayer) {
+        if (mp !== player || destroyed || !preparation.current(playerRequest)) return
+        worker.removeCallbacks(finishResumeSeek); playerSeeking = false; seekOnPrepare = 0
+        startPrepared(mp, playerRequest)
+    }
+
+    private fun startPrepared(mp: MediaPlayer, req: Int) {
+        try {
+            if (surfaceAvailable && holder.surface.isValid) { mp.setDisplay(holder); if (resumed) mp.start() }
+        } catch (e: RuntimeException) { playbackError(mp, req, e) }
+    }
+
+    override fun onInfo(mp: MediaPlayer, what: Int, extra: Int): Boolean {
+        if (mp !== player || destroyed || !preparation.current(playerRequest)) return false
+        if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+            renderedFirstFrame = true
+            val req = playerRequest
+            main.post { notifyFrame(req) }
+            return true
+        }
+        return false
+    }
+
+    private fun notifyFrame(req: Int) {
+        if (!destroyed && resumed && surfaceAvailable && preparation.current(req)) frameListener?.onFirstFrameRendered()
+    }
+
+    override fun onCompletion(mp: MediaPlayer) {
+        val req = playerRequest
+        if (mp !== player || destroyed || !resumed || !preparation.current(req)) return
+        if (completionListener != null) {
+            main.post { if (!destroyed && resumed && preparation.current(req)) completionListener?.onVideoCompleted() }
+        } else {
+            try { mp.seekTo(0); mp.start() } catch (e: RuntimeException) { playbackError(mp, req, e) }
+        }
+    }
+
+    override fun onError(mp: MediaPlayer, what: Int, extra: Int): Boolean {
+        if (mp === player && !destroyed && preparation.current(playerRequest)) {
+            playbackError(mp, playerRequest, IOException("MediaPlayer error $what/$extra"))
+        }
+        return true
+    }
+
+    private fun playbackError(mp: MediaPlayer, req: Int, e: Exception) { if (mp === player) releasePlayer(); reportError(req, e) }
+
+    private fun reportError(req: Int, e: Exception) {
+        AuraLog.e(TAG, "Video playback failed", e)
+        main.post { if (!destroyed && resumed && preparation.current(req)) errorListener?.run() }
+    }
+
+    fun pause() {
+        resumed = false
+        worker.post { player?.takeIf { playerPrepared }?.let { runCatching { if (it.isPlaying) it.pause() } } }
+    }
+
+    fun resume() {
+        if (destroyed) return
+        resumed = true
+        worker.post {
+            if (destroyed || !resumed) return@post
+            val p = player
+            if (p != null && playerPrepared && !playerSeeking && surfaceAvailable && holder.surface.isValid) {
+                try {
+                    if (!p.isPlaying) p.start()
+                    if (renderedFirstFrame) { val req = playerRequest; main.post { notifyFrame(req) } }
+                } catch (e: RuntimeException) { playbackError(p, playerRequest, e) }
+            } else if (p == null && !preparation.pending() && currentSource != null) {
+                val src = currentSource!!
+                main.post { if (!destroyed && resumed && src == currentSource && !preparation.pending()) preparePlayer(src, true) }
+            }
+        }
+    }
+
+    internal fun suspendPlayback() {
+        if (destroyed || resumed) return
+        worker.post {
+            val p = player
+            if (destroyed || resumed || p == null || !preparation.current(playerRequest)) return@post
+            val pos = if (playerPrepared && !playerSeeking) runCatching { p.currentPosition.toLong() }.getOrDefault(0L) else seekOnPrepare
+            if (resumed || !preparation.cancelIfCurrent(playerRequest)) return@post
+            val nextReq = playerRequest + 1
+            resumePoint.remember(playerSource, pos)
+            releasePlayer()
+            main.post { if (!destroyed && preparation.current(nextReq)) suspendedListener?.run() }
+        }
+    }
+
+    fun stop() {
+        resumed = false; currentSource = null; preparation.cancel()
+        worker.removeCallbacksAndMessages(null); worker.post(::releasePlayer); visibility = GONE
+    }
+
+    private fun releasePlayer() {
+        worker.removeCallbacks(finishResumeSeek)
+        val prev = player; player = null; playerSource = null; playerPrepared = false
+        playerSeeking = false; renderedFirstFrame = false; seekOnPrepare = 0L
+        prev?.let { runCatching { it.release() } }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surfaceAvailable = true
+        worker.post {
+            val p = player ?: return@post
+            if (!surfaceAvailable || !holder.surface.isValid) return@post
+            try {
+                p.setDisplay(holder)
+                if (playerPrepared && !playerSeeking && resumed) {
+                    if (!p.isPlaying) p.start()
+                    if (renderedFirstFrame) { val req = playerRequest; main.post { notifyFrame(req) } }
+                }
+            } catch (e: RuntimeException) { playbackError(p, playerRequest, e) }
+        }
+    }
+
+    override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = Unit
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceAvailable = false
+        worker.post { if (!surfaceAvailable) runCatching { player?.setDisplay(null) } }
+    }
+
+    fun destroy() {
+        frameListener = null; completionListener = null; errorListener = null; suspendedListener = null
+        stop(); destroyed = true; playerThread.quitSafely()
+    }
+
+    companion object { private const val TAG = "VideoWallpaper" }
+}
+
+/**
+ * Universal Dynamic Wallpaper Player: two-stage zero-copy 4K HARDWARE decode, GPU ColorFilter dim,
+ * live preview behind the floating Settings drawer, and memory-pressure lifecycle management.
+ */
+internal class WallpaperPlayer(
+    private val context: Context,
+    private val root: FrameLayout,
+    config: Config,
+    retained: Retained?
+) {
+    fun interface BackdropListener { fun onBackdrop(bitmap: Bitmap?) }
+    fun interface SurfaceStateListener { fun onSurfaceMediaChanged(activeMedia: Boolean) }
+    fun interface WallpaperColorListener { fun onWallpaperColor(accentColor: Int) }
+    class Retained(val image: Bitmap?, val backdrop: Bitmap?, val accent: Int)
+    private class DecodedImage(val bitmap: Bitmap, val accent: Int, val backdrop: Bitmap?)
+
+    private val backgroundColor = config.backgroundColor
+    private val bitmapConfig = if (config.wallpaperTrueColor) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+    private val showCaptions = config.wallpaperCaptions
+    private val clockWallpaper = config.clockWallpaper
+    private val preferences = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE)
+    private val decoder = LatestTaskExecutor.on(AppExecutors.decode())
+    private val videoColors = LatestTaskExecutor.on(AppExecutors.decode())
+    private val mainHandler = AppExecutors.main()
+    private val width = context.resources.displayMetrics.widthPixels
+    private val height = context.resources.displayMetrics.heightPixels
+
+    private var frostedSurfaces = config.wallpaperEnabled
+    private var dimColor = if (config.wallpaperDim > 0) (config.wallpaperDim * 255 / 100) shl 24 else 0
+    private var dockBackdrop = if (retained != null && frostedSurfaces) retained.backdrop else null
+    private var lastAccentColor = if (retained != null && config.wallpaperEnabled) retained.accent else 0
+    private var current: Bitmap? = null
+    private var videoSurface: VideoWallpaperSurface? = null
+    private var engine: UniversalWallpaperEngine
+    private var active = false
+    @Volatile private var closed = false
+    private var retainedForRecreation = false
+    private var restoreNeeded = false
+    private var currentMediaVideo = false
+    @Volatile private var mediaGeneration = 0
+    private var videoFrameVisible = false
+    private var colorCopyPending = false
+    private var copiedColorGeneration = -1
+    private var restoreAllowed = true
+    private var desiredVideoSource: String? = null
+    private var pendingPlayback: Runnable? = null
+    private var colorListener: WallpaperColorListener? = null
+    private var backdropListener: BackdropListener? = null
+    private var surfaceStateListener: SurfaceStateListener? = null
+    private var lastReportedMediaActive: Boolean? = null
+    private var pendingRecycleTask: Runnable? = null
+    private var pendingRecycleBitmap: Bitmap? = null
+
+    private val image = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val caption = makeCaption(context, root)
+    private val wallpaperReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (!closed) engine.rotateNext() }
+    }
+
+    init {
+        GlassSurface.updateBackdrop(dockBackdrop)
+        applyImageDimFilter()
+        val retainedImg = retained?.image
+        if (retainedImg != null && !retainedImg.isRecycled) {
+            if (config.wallpaperEnabled) { ensureImageView(); show(retainedImg) } else retainedImg.recycle()
+        }
+        engine = createEngine(config)
+        val filter = IntentFilter(UniversalWallpaperEngine.ACTION_WALLPAPER_ROTATED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) context.registerReceiver(wallpaperReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerLegacyReceiver(context, filter)
+        root.setBackgroundColor(backgroundColor)
+        notifyMediaActive(retainedImg != null && !retainedImg.isRecycled && config.wallpaperEnabled)
+        if (config.wallpaperEnabled && config.wallpaperSource != UniversalWallpaperEngine.SOURCE_NONE) {
+            if (current == null && config.wallpaperSource != UniversalWallpaperEngine.SOURCE_CAROUSEL) restoreLastImage()
+            engine.rotateNext()
+        } else {
+            clearWallpaper()
+        }
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private fun registerLegacyReceiver(c: Context, f: IntentFilter) {
+        c.registerReceiver(wallpaperReceiver, f, "${c.packageName}.permission.INTERNAL", null)
+    }
+
+    fun setBackdropListener(l: BackdropListener?) { backdropListener = l; l?.onBackdrop(dockBackdrop) }
+    fun setSurfaceStateListener(l: SurfaceStateListener?) { surfaceStateListener = l; lastReportedMediaActive?.let { l?.onSurfaceMediaChanged(it) } }
+    fun setColorListener(l: WallpaperColorListener?) { colorListener = l; if (lastAccentColor != 0) l?.onWallpaperColor(lastAccentColor) }
+
+    fun reloadConfig(config: Config, forceRotate: Boolean) {
+        if (closed) return
+        frostedSurfaces = config.wallpaperEnabled
+        dimColor = if (config.wallpaperDim > 0) (config.wallpaperDim * 255 / 100) shl 24 else 0
+        applyImageDimFilter()
+        val prev = engine
+        engine = createEngine(config)
+        prev.close()
+        if (!config.wallpaperEnabled || config.wallpaperSource == UniversalWallpaperEngine.SOURCE_NONE) clearWallpaper()
+        else if (forceRotate) engine.rotateNext()
+    }
+
+    private fun createEngine(cfg: Config) = UniversalWallpaperEngine(context, cfg).apply {
+        setListener(object : UniversalWallpaperEngine.WallpaperListener {
+            override fun onPlayVideo(uriOrPath: String, title: String?) = dispatch(false) { playVideo(uriOrPath); showTitle(title) }
+            override fun onPlayImage(file: File, title: String?) = dispatch(true) { playImage(file); showTitle(title) }
+            override fun onClearWallpaper() = dispatch(true) { clearWallpaper() }
+        })
+    }
+
+    private fun dispatch(allowLiveOverlay: Boolean, action: () -> Unit) {
+        val run = Runnable {
+            if (closed) return@Runnable
+            if (active || (allowLiveOverlay && SettingsLiveBridge.isOverlayOpen())) { pendingPlayback = null; action() }
+            else pendingPlayback = Runnable { action() }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) run.run() else mainHandler.post(run)
+    }
+
+    private fun applyImageDimFilter() {
+        if (dimColor != 0) image.setColorFilter(dimColor, PorterDuff.Mode.SRC_OVER) else image.clearColorFilter()
+    }
+
+    private fun notifyMediaActive(mediaActive: Boolean) {
+        if (lastReportedMediaActive == mediaActive) return
+        lastReportedMediaActive = mediaActive
+        surfaceStateListener?.onSurfaceMediaChanged(mediaActive)
+    }
+
+    private fun publishBackdrop(bitmap: Bitmap?) {
+        dockBackdrop = bitmap; GlassSurface.updateBackdrop(bitmap); backdropListener?.onBackdrop(bitmap)
+    }
+
+    fun playVideo(uriOrPath: String?) {
+        val source = uriOrPath?.trim().orEmpty()
+        if (source.isEmpty()) return
+        val existing = videoSurface
+        if (currentMediaVideo && existing != null && existing.hasSource(source)) {
+            if (source != desiredVideoSource) { mediaGeneration++; pendingPlayback = null; videoColors.cancelPending() }
+            desiredVideoSource = source; existing.visibility = View.VISIBLE
+            if (videoFrameVisible) { notifyMediaActive(true); hideTransitionImage(false, mediaGeneration) }
+            if (active) existing.resume()
+            return
+        }
+        if (!currentMediaVideo && existing != null && existing.hasSource(source)) existing.stop()
+        restoreAllowed = true; currentMediaVideo = true; desiredVideoSource = source; videoFrameVisible = false
+        val req = ++mediaGeneration
+        recordShown(uriOrPath!!)
+        val surface = existing ?: VideoWallpaperSurface(context).also { s ->
+            s.setOnPlaybackSuspendedListener {
+                videoFrameVisible = false
+                if (current == null || current!!.isRecycled) notifyMediaActive(false)
+                showVideoFallback(mediaGeneration)
+            }
+            s.setOnFrameRenderedListener {
+                videoFrameVisible = true; notifyMediaActive(true); s.postOnAnimation(::captureRemoteColors)
+                if (currentMediaVideo && image.visibility == View.VISIBLE) hideTransitionImage(image.alpha > 0f, mediaGeneration)
+            }
+            s.setOnVideoCompletedListener {
+                if (active && !closed) if (engine.getRotationIntervalMinutes() == 0) engine.rotateNext() else s.resume()
+            }
+            s.setOnPlaybackErrorListener {
+                if (active && !closed && currentMediaVideo) {
+                    currentMediaVideo = false; desiredVideoSource = null; videoFrameVisible = false; s.stop()
+                    val bmp = current
+                    if (bmp != null && !bmp.isRecycled) {
+                        notifyMediaActive(true); ensureImageView(); image.animate().setListener(null); image.animate().cancel()
+                        image.setImageBitmap(bmp); image.alpha = 1f; image.visibility = View.VISIBLE; updateBackdropCoverage()
+                    } else notifyMediaActive(false)
+                    engine.fallbackFromVideoError()
+                }
+            }
+            videoSurface = s
+            root.addView(s, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        surface.visibility = View.VISIBLE
+        updateBackdropCoverage()
+        if (!closed && currentMediaVideo && req == mediaGeneration) {
+            if (active) surface.setVideoUri(source)
+            else pendingPlayback = Runnable { if (!closed && currentMediaVideo && req == mediaGeneration) surface.setVideoUri(source) }
+        }
+        if (isRemoteVideo(source)) return
+        videoColors.executeLatest {
+            if (closed || req != mediaGeneration) return@executeLatest
+            val mmr = MediaMetadataRetriever()
+            try {
+                when {
+                    source.startsWith("/") || source.startsWith("file://") -> mmr.setDataSource(source.removePrefix("file://"))
+                    source.startsWith("content://") -> mmr.setDataSource(context, Uri.parse(source))
+                    else -> mmr.setDataSource(source, HashMap())
+                }
+                if (closed || req != mediaGeneration) return@executeLatest
+                val fw = if (clockWallpaper) width else 640; val fh = if (clockWallpaper) height else 360
+                val frame = extractVideoFrame(mmr, 1_000_000, fw, fh) ?: extractVideoFrame(mmr, 0, fw, fh)
+                if (frame != null) publishVideoColors(frame, req, clockWallpaper && !source.startsWith("/") && !source.startsWith("file://"))
+            } catch (e: RuntimeException) { Log.w(TAG, "Video color extraction failed", e) }
+            finally { runCatching { mmr.release() } }
+        }
+    }
+
+    private fun extractVideoFrame(mmr: MediaMetadataRetriever, us: Long, w: Int, h: Int): Bitmap? =
+        if (Build.VERSION.SDK_INT >= 27) mmr.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
+        else mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+
+    private fun captureRemoteColors() {
+        val surface = videoSurface ?: return
+        if (closed || !active || !currentMediaVideo || !videoFrameVisible || !isRemoteVideo(desiredVideoSource) ||
+            colorCopyPending || copiedColorGeneration == mediaGeneration) return
+        val req = mediaGeneration
+        val frame = try { Bitmap.createBitmap(if (clockWallpaper) width else 640, if (clockWallpaper) height else 360, Bitmap.Config.ARGB_8888) }
+        catch (_: OutOfMemoryError) { return }
+        colorCopyPending = true; copiedColorGeneration = req
+        try {
+            PixelCopy.request(surface, frame, { res ->
+                colorCopyPending = false
+                if (closed || req != mediaGeneration || !currentMediaVideo) { frame.recycle(); captureRemoteColors(); return@request }
+                if (res != PixelCopy.SUCCESS) { frame.recycle(); return@request }
+                videoColors.executeLatest { publishVideoColors(frame, req, clockWallpaper) }
+            }, mainHandler)
+        } catch (_: IllegalArgumentException) { colorCopyPending = false; frame.recycle() }
+    }
+
+    private fun publishVideoColors(frame: Bitmap, req: Int, saveClock: Boolean) {
+        try {
+            if (closed || req != mediaGeneration) return
+            val accent = WallpaperColorExtractor.extractAccentColor(frame)
+            val frost = if (frostedSurfaces) DockBackdrop.create(frame, width, height) else null
+            val saved = if (saveClock) saveClockFrame(frame) else null
+            mainHandler.post {
+                if (closed || req != mediaGeneration) { saved?.delete(); return@post }
+                saved?.let { recordShown(it.absolutePath) }
+                publishBackdrop(frost); lastAccentColor = accent; colorListener?.onWallpaperColor(accent)
+            }
+        } catch (t: Throwable) { Log.w(TAG, "Video colour processing failed", t) }
+        finally { frame.recycle() }
+    }
+
+    fun playImage(file: File?) {
+        file ?: return
+        restoreAllowed = true; currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null
+        val req = ++mediaGeneration
+        videoColors.cancelPending(); ensureImageView()
+        image.animate().setListener(null); image.animate().cancel()
+        decoder.executeLatest {
+            if (closed || req != mediaGeneration) return@executeLatest
+            val decoded = decode(file, true)
+            mainHandler.post {
+                if (closed || req != mediaGeneration) { decoded?.bitmap?.recycle(); return@post }
+                if (decoded == null) return@post
+                val fadeIn = image.visibility != View.VISIBLE || image.alpha < 0.05f
+                image.animate().setListener(null); image.animate().cancel()
+                image.visibility = View.VISIBLE; show(decoded.bitmap); notifyMediaActive(true)
+                if (fadeIn && active) {
+                    image.alpha = 0f; updateBackdropCoverage()
+                    image.animate().alpha(1f).setDuration(320).setListener(endOnce {
+                        if (!closed && req == mediaGeneration) { image.alpha = 1f; updateBackdropCoverage() }
+                    }).start()
+                } else { image.alpha = 1f; updateBackdropCoverage() }
+                publishBackdrop(decoded.backdrop)
+                recordShown(file.absolutePath)
+                preferences.edit().putString("last_image", file.absolutePath).apply()
+                lastAccentColor = decoded.accent; colorListener?.onWallpaperColor(decoded.accent)
+                videoSurface?.stop()
+            }
+        }
+    }
+
+    fun clearWallpaper() {
+        mediaGeneration++; restoreAllowed = false; decoder.cancelPending(); videoColors.cancelPending()
+        currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null
+        recordShown(""); lastAccentColor = 0; publishBackdrop(null); colorListener?.onWallpaperColor(0)
+        videoSurface?.stop(); hideTransitionImage(false, mediaGeneration); cancelPendingRecycle(true)
+        current?.takeUnless { it.isRecycled }?.recycle(); current = null
+        caption.animate().cancel(); caption.text = ""; caption.alpha = 0f
+        updateBackdropCoverage(); notifyMediaActive(false)
+    }
+
+    fun showTitle(title: String?) {
+        caption.animate().cancel()
+        if (!showCaptions || title.isNullOrEmpty()) { caption.alpha = 0f; return }
+        caption.text = title; caption.contentDescription = title; caption.alpha = 1f
+    }
+
+    private fun ensureImageView() {
+        if (image.parent == null) {
+            val idx = if (videoSurface?.parent === root) 1 else 0
+            root.addView(image, idx, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    private fun restoreLastImage() {
+        val path = preferences.getString("last_image", "").orEmpty()
+        if (path.isEmpty()) return
+        val req = mediaGeneration
+        decoder.execute {
+            val decoded = decode(File(path), false) ?: return@execute
+            mainHandler.post {
+                if (closed || !restoreAllowed || current != null || videoFrameVisible || currentMediaVideo || req != mediaGeneration) {
+                    decoded.bitmap.recycle(); return@post
+                }
+                ensureImageView(); image.animate().setListener(null); image.animate().cancel()
+                image.alpha = 1f; image.visibility = View.VISIBLE; show(decoded.bitmap)
+                notifyMediaActive(true); publishBackdrop(decoded.backdrop)
+            }
+        }
+    }
+
+    private fun showVideoFallback(req: Int) {
+        val bmp = current
+        if (closed || !currentMediaVideo || req != mediaGeneration || bmp == null || bmp.isRecycled) return
+        ensureImageView(); image.animate().setListener(null); image.animate().cancel()
+        image.setImageBitmap(bmp); image.alpha = 1f; image.visibility = View.VISIBLE; updateBackdropCoverage()
+    }
+
+    private fun hideTransitionImage(animate: Boolean, gen: Int) {
+        image.animate().setListener(null); image.animate().cancel()
+        if (!animate || !active) {
+            image.alpha = 0f; image.visibility = View.GONE; image.setImageDrawable(null); updateBackdropCoverage(); return
+        }
+        image.animate().alpha(0f).setDuration(420).setListener(endOnce {
+            if (!closed && gen == mediaGeneration && currentMediaVideo) {
+                image.alpha = 0f; image.visibility = View.GONE; image.setImageDrawable(null); updateBackdropCoverage()
+            }
+        }).start()
+    }
+
+    fun retainImageForRecreation(): Retained {
+        retainedForRecreation = true
+        image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null)
+        cancelPendingRecycle(true)
+        return Retained(current, dockBackdrop, lastAccentColor).also { current = null }
+    }
+
+    private fun recordShown(path: String) {
+        val old = preferences.getString("image", "").orEmpty()
+        preferences.edit().putString("image", path).putLong("changed", System.currentTimeMillis()).apply()
+        val prev = File(old)
+        if (old != path && prev.parentFile == context.cacheDir && prev.name.startsWith("clock_frame_")) prev.delete()
+    }
+
+    private fun saveClockFrame(frame: Bitmap): File? {
+        var file: File? = null; var scaled: Bitmap? = null
+        return try {
+            val target = if (frame.width > 1920 || frame.height > 1080) {
+                val r = minOf(1920f / frame.width, 1080f / frame.height)
+                Bitmap.createScaledBitmap(frame, maxOf(1, (frame.width * r).roundToInt()), maxOf(1, (frame.height * r).roundToInt()), true).also { scaled = it }
+            } else frame
+            file = File.createTempFile("clock_frame_", ".jpg", context.cacheDir)
+            FileOutputStream(file).use { if (!target.compress(Bitmap.CompressFormat.JPEG, 88, it)) throw IOException("Encode failed") }
+            file
+        } catch (e: IOException) { file?.delete(); Log.w(TAG, "Could not save clock frame", e); null }
+        finally { scaled?.takeIf { it !== frame && !it.isRecycled }?.recycle() }
+    }
+
+    fun start() {
+        active = true
+        val p = pendingPlayback
+        if (p != null) { pendingPlayback = null; restoreNeeded = false; p.run() }
+        else if (restoreNeeded) { restoreNeeded = false; engine.rotateNext() }
+        if (videoSurface?.visibility == View.VISIBLE) videoSurface?.resume()
+        update()
+    }
+
+    fun stop() { active = false; videoSurface?.pause() }
+    fun update() { if (active && !closed) engine.onTick() }
+
+    fun releaseHiddenVideo() {
+        if (!active && !closed && currentMediaVideo && current != null) videoSurface?.suspendPlayback()
+    }
+
+    fun releaseForMemoryPressure() {
+        mediaGeneration++; restoreNeeded = true; notifyMediaActive(false); publishBackdrop(null)
+        videoSurface?.let { it.destroy(); root.removeView(it); videoSurface = null }
+        image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null); image.visibility = View.GONE
+        cancelPendingRecycle(true)
+        current?.takeUnless { it.isRecycled }?.recycle(); current = null
+        updateBackdropCoverage()
+    }
+
+    fun close() {
+        active = false; closed = true; backdropListener = null; surfaceStateListener = null; dockBackdrop = null
+        if (!retainedForRecreation) GlassSurface.updateBackdrop(null)
+        pendingPlayback = null; mediaGeneration++
+        image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null)
+        cancelPendingRecycle(true)
+        if (!retainedForRecreation) { current?.takeUnless { it.isRecycled }?.recycle(); current = null }
+        mainHandler.removeCallbacksAndMessages(null)
+        engine.close(); runCatching { context.unregisterReceiver(wallpaperReceiver) }
+        decoder.shutdownNow(); videoColors.shutdownNow(); videoSurface?.destroy()
+    }
+
+    private fun show(bitmap: Bitmap) {
+        val old = current; current = bitmap; image.setImageBitmap(bitmap); updateBackdropCoverage()
+        if (old != null && old !== bitmap) scheduleRecycle(old)
+    }
+
+    private fun scheduleRecycle(bitmap: Bitmap) {
+        cancelPendingRecycle(true); pendingRecycleBitmap = bitmap
+        pendingRecycleTask = Runnable {
+            val t = pendingRecycleBitmap; pendingRecycleBitmap = null; pendingRecycleTask = null
+            if (t != null && t !== current && !t.isRecycled && !isImageHolding(t)) t.recycle()
+        }.also { mainHandler.postDelayed(it, 500) }
+    }
+
+    private fun cancelPendingRecycle(now: Boolean) {
+        pendingRecycleTask?.let { mainHandler.removeCallbacks(it); pendingRecycleTask = null }
+        val p = pendingRecycleBitmap; pendingRecycleBitmap = null
+        if (now && p != null && p !== current && !p.isRecycled && !isImageHolding(p)) p.recycle()
+    }
+
+    private fun isImageHolding(t: Bitmap) = (image.drawable as? BitmapDrawable)?.bitmap === t
+
+    private fun updateBackdropCoverage() {
+        val opaque = !currentMediaVideo && current?.let { !it.isRecycled && !it.hasAlpha() } == true &&
+            image.visibility == View.VISIBLE && image.alpha >= 0.999f
+        if (opaque) root.background = null else root.setBackgroundColor(backgroundColor)
+    }
+
+    private fun decode(file: File, extractPalette: Boolean): DecodedImage? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        val srcW = bounds.outWidth; val srcH = bounds.outHeight
+        if (srcW <= 0 || srcH <= 0) null
+        else {
+            val sample = WallpaperSize.sampleSize(srcW, srcH, width, height)
+            if (!WallpaperSize.accepted(srcW / sample, srcH / sample)) null
+            else {
+                var accent = 0; var frost: Bitmap? = null
+                if (extractPalette || frostedSurfaces) {
+                    decodeTinyThumb(file, srcW, srcH)?.let { thumb ->
+                        try {
+                            if (extractPalette) accent = WallpaperColorExtractor.extractAccentColor(thumb)
+                            if (frostedSurfaces) frost = DockBackdrop.create(thumb, width, height)
+                        } finally { thumb.recycle() }
+                    }
+                }
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample; inMutable = false; inPreferredConfig = Bitmap.Config.HARDWARE
+                    WallpaperSize.coverScale(srcW / sample, srcH / sample, width, height)?.let {
+                        inScaled = true; inDensity = it[0]; inTargetDensity = it[1]
+                    }
+                }
+                val decoded = BitmapFactory.decodeFile(file.path, opts)
+                    ?: BitmapFactory.decodeFile(file.path, opts.apply { inPreferredConfig = bitmapConfig })
+                if (decoded == null) { frost?.takeUnless { it.isRecycled }?.recycle(); null }
+                else DecodedImage(decoded, accent, frost)
+            }
+        }
+    } catch (e: Throwable) { AuraLog.e(TAG, "decode failed for ${file.path}", e); null }
+
+    private fun decodeTinyThumb(file: File, srcW: Int, srcH: Int): Bitmap? {
+        var s = 1; while (srcW / (s * 2) >= 240 && srcH / (s * 2) >= 135) s *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
+            inSampleSize = s; inPreferredConfig = Bitmap.Config.RGB_565; inMutable = false
+        })
+    }
+
+    private fun endOnce(onEnd: () -> Unit) = object : AnimatorListenerAdapter() {
+        private var canceled = false
+        override fun onAnimationCancel(a: Animator) { canceled = true }
+        override fun onAnimationEnd(a: Animator) { if (!canceled) onEnd() }
+    }
+
+    companion object {
+        private const val TAG = "WallpaperPlayer"
+        private fun isRemoteVideo(src: String?) = src != null && (src.startsWith("https://") || src.startsWith("http://"))
+
+        private fun makeCaption(ctx: Context, root: FrameLayout): TextView {
+            val dp = ctx.resources.displayMetrics.density
+            return TextView(ctx).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(0xD9FFFFFF.toInt())
+                setShadowLayer(6 * dp, 0f, dp, 0xCC000000.toInt())
+                isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; maxWidth = (520 * dp).roundToInt()
+                isFocusable = false; alpha = 0f
+                runCatching { typeface = UiFont.get(ctx) }
+                root.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                    topMargin = (110 * dp).roundToInt(); marginEnd = (62 * dp).roundToInt()
+                })
+            }
+        }
+    }
+}

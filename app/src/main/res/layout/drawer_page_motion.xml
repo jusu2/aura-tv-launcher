@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pageMotion"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="none"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="2dp"
+        android:paddingBottom="10dp"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <TextView
+            android:id="@+id/backMotion"
+            style="@style/DrawerBackPill"
+            android:drawableStart="@drawable/ic_drawer_back"
+            android:drawablePadding="4dp"
+            android:text="@string/drawer_back"
+            android:textColor="@color/glass_accent"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_motion_switches" />
+
+        <LinearLayout
+            android:id="@+id/animationsChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="10dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/drawer_animations_title"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/drawer_animations_desc"
+                    android:textColor="@color/glass_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.GlassSwitchView
+                android:id="@+id/animationsSwitch"
+                android:layout_width="44dp"
+                android:layout_height="25dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/advancedChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="4dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="10dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/drawer_advanced_title"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/drawer_advanced_desc"
+                    android:textColor="@color/glass_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.GlassSwitchView
+                android:id="@+id/advancedSwitch"
+                android:layout_width="44dp"
+                android:layout_height="25dp" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_motion_focus" />
+
+        <LinearLayout
+            android:id="@+id/cardFocusScaleChoice"
+            style="@style/DrawerStepperRow">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/card_focus_scale_label"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/cardFocusScaleValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/drawer_pill_bg"
+                    android:textColor="@color/glass_accent"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.InlineStepperTrackView
+                android:id="@+id/cardFocusScaleTrack"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:layout_marginTop="7dp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

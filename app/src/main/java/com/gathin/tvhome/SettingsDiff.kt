@@ -1,0 +1,50 @@
+package com.gathin.tvhome
+
+/**
+ * Classifies launcher Config diffs into NONE, HOT_RELOAD, or RECREATE.
+ * Structural equality is derived automatically from Config's data-class fields so adding any new
+ * Config field can never silently skip recreation.
+ */
+internal data class SettingsDiff(
+    val action: Action,
+    val wallpaperChanged: Boolean,
+    val dockOpacityChanged: Boolean,
+    val cardCornerRadiusChanged: Boolean
+) {
+    enum class Action { NONE, HOT_RELOAD, RECREATE }
+
+    companion object {
+        fun compare(prev: Config?, next: Config?): SettingsDiff {
+            if (prev == null || next == null) return SettingsDiff(Action.RECREATE, true, true, true)
+            val normalizedPrev = prev.copy(
+                wallpaperEnabled = next.wallpaperEnabled,
+                wallpaperSource = next.wallpaperSource,
+                wallpaperRotationMinutes = next.wallpaperRotationMinutes,
+                wallpaperDim = next.wallpaperDim,
+                wallpaperOrder = next.wallpaperOrder,
+                wallpaperCaptions = next.wallpaperCaptions,
+                wallpaper = next.wallpaper,
+                wallpapers = next.wallpapers,
+                wallpaperMoods = next.wallpaperMoods,
+                dockOpacity = next.dockOpacity,
+                cardCornerRadius = next.cardCornerRadius
+            )
+            if (!normalizedPrev.structuralEquals(next)) {
+                return SettingsDiff(Action.RECREATE, true, true, true)
+            }
+            val wallpaperChanged = prev.wallpaperEnabled != next.wallpaperEnabled
+                || prev.wallpaperSource != next.wallpaperSource
+                || prev.wallpaperRotationMinutes != next.wallpaperRotationMinutes
+                || prev.wallpaperDim != next.wallpaperDim
+                || prev.wallpaperOrder != next.wallpaperOrder
+                || prev.wallpaperCaptions != next.wallpaperCaptions
+            val dockOpacityChanged = prev.dockOpacity != next.dockOpacity
+            val radiusChanged = prev.cardCornerRadius != next.cardCornerRadius
+            return if (!wallpaperChanged && !dockOpacityChanged && !radiusChanged) {
+                SettingsDiff(Action.NONE, false, false, false)
+            } else {
+                SettingsDiff(Action.HOT_RELOAD, wallpaperChanged, dockOpacityChanged, radiusChanged)
+            }
+        }
+    }
+}

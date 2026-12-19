@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center">
+
+    <LinearLayout
+        android:id="@+id/dialogContainer"
+        android:layout_width="500dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/glass_panel"
+        android:orientation="vertical"
+        android:padding="@dimen/ui_panel_padding"
+        android:elevation="16dp">
+
+        <!-- App Header Info -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="18dp">
+
+            <ImageView
+                android:id="@+id/appIcon"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:contentDescription="@null" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura.Title"
+                    android:id="@+id/appTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/appPackage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:textColor="@color/glass_text_secondary"
+                    android:textSize="12sp"
+                    android:fontFamily="@string/font_ui"
+                    android:singleLine="true" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Divider line -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/glass_divider"
+            android:layout_marginBottom="14dp" />
+
+        <!-- Options Container -->
+        <LinearLayout
+            android:id="@+id/optionsLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Edit Label Row -->
+            <LinearLayout
+                android:id="@+id/rowEditName"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/edit_app_name"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura.Caption"
+                    android:id="@+id/valEditName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true" />
+            </LinearLayout>
+
+            <!-- Card Style Row -->
+            <LinearLayout
+                android:id="@+id/rowStyle"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/edit_display_style"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura.Caption"
+                    android:id="@+id/valStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true" />
+            </LinearLayout>
+
+            <!-- Accent Color Row -->
+            <LinearLayout
+                android:id="@+id/rowAccent"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/edit_accent_color"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura.Caption"
+                    android:id="@+id/valAccent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true" />
+            </LinearLayout>
+
+            <!-- Hide App Row -->
+            <LinearLayout
+                android:id="@+id/rowHide"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/hide_app_action"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="→"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- Reset Customization Row -->
+            <LinearLayout
+                android:id="@+id/rowReset"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/reset_customization"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="↺"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

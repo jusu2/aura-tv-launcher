@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One cached font family for desktop, settings and dialogs. Locales may supply a complete system family. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ReferenceType">
+    <string name="font_ui" translatable="false">@font/outfit_semibold</string>
+</resources>

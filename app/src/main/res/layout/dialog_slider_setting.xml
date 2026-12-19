@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/ui_panel_padding"
+    android:paddingEnd="@dimen/ui_panel_padding"
+    android:paddingTop="@dimen/ui_panel_padding"
+    android:paddingBottom="@dimen/ui_panel_padding">
+
+    <TextView
+        android:textAppearance="@style/TextAppearance.Aura.Title"
+        android:id="@+id/dialogTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="设置调节" />
+
+    <TextView
+        android:textAppearance="@style/TextAppearance.Aura.Value"
+        android:id="@+id/valueText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="当前数值" />
+
+    <SeekBar
+        android:id="@+id/sliderSeekBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:layout_marginBottom="16dp"
+        android:max="100"
+        android:progress="35"
+        android:focusable="true"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp" />
+
+    <TextView
+        android:textAppearance="@style/TextAppearance.Aura.Caption"
+        android:id="@+id/presetsLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="快速预设档位" />
+
+    <LinearLayout
+        android:id="@+id/presetContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="8dp">
+
+        <TextView
+            style="@style/SettingsPreset"
+            android:id="@+id/presetBtn1"
+            android:text="预设 1" />
+
+        <TextView
+            style="@style/SettingsPreset"
+            android:id="@+id/presetBtn2"
+            android:text="预设 2" />
+
+        <TextView
+            style="@style/SettingsPreset"
+            android:id="@+id/presetBtn3"
+            android:text="预设 3" />
+
+        <TextView
+            style="@style/SettingsPreset"
+            android:id="@+id/presetBtn4"
+            android:text="预设 4" />
+
+        <TextView
+            style="@style/SettingsPreset"
+            android:id="@+id/presetBtn5"
+            android:text="预设 5"
+            android:layout_marginEnd="0dp" />
+    </LinearLayout>
+
+</LinearLayout>

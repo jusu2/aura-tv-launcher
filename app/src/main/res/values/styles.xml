@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.TvHome" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:colorAccent">@color/glass_accent</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:alertDialogTheme">@style/Theme.TvHome.Dialog</item>
+    </style>
+
+    <style name="Theme.TvHome.Dialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/glass_panel</item>
+        <item name="android:colorAccent">@color/glass_accent</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:textColorPrimary">@color/glass_text</item>
+        <item name="android:textColorSecondary">@color/glass_text_secondary</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="android:buttonBarButtonStyle">@style/AuraDialogButton</item>
+    </style>
+
+    <!-- Translucent full-screen window hosting the floating right-side liquid-glass settings drawer. -->
+    <style name="Theme.TvHome.SettingsDrawer" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:colorAccent">@color/glass_accent</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:alertDialogTheme">@style/Theme.TvHome.Dialog</item>
+    </style>
+
+    <!-- Desktop and menus share their glass material tokens. -->
+    <style name="TopButtonBase">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_marginStart">10dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/pill_bg</item>
+        <item name="android:textColor">@drawable/pill_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:letterSpacing">0.01</item>
+        <item name="android:drawablePadding">9dp</item>
+        <item name="android:drawableTint">@drawable/pill_text</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+    <style name="TopButton" parent="TopButtonBase" />
+
+    <!-- Icon-only pill: a 42dp circle (pill_bg's 21dp corners) with the 22dp icon centred by even padding. Give it a
+         contentDescription, since there is no text. -->
+    <style name="TopButtonIcon" parent="TopButtonBase">
+        <item name="android:layout_width">42dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:drawablePadding">0dp</item>
+    </style>
+
+    <style name="AppEditRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">46dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+        <item name="android:background">@drawable/input_row_bg</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <!-- Shared text roles keep XML and programmatically built panels consistent. -->
+    <style name="TextAppearance.Aura" parent="android:TextAppearance.Material.Body1">
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:textColor">@color/glass_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="TextAppearance.Aura.Title"><item name="android:textSize">22sp</item></style>
+    <style name="TextAppearance.Aura.Caption">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/glass_text_secondary</item>
+    </style>
+    <style name="TextAppearance.Aura.Meta" parent="TextAppearance.Aura.Caption">
+        <item name="android:textSize">11sp</item>
+    </style>
+    <style name="TextAppearance.Aura.Value">
+        <item name="android:textSize">17sp</item>
+        <item name="android:textColor">@color/glass_accent</item>
+    </style>
+    <style name="SettingsPreset">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginEnd">6dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@drawable/pill_text</item>
+        <item name="android:background">@drawable/settings_choice_bg</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+    <style name="AuraDialogButton" parent="android:style/Widget.Material.Button.Borderless">
+        <item name="android:background">@drawable/dialog_action_bg</item>
+        <item name="android:textColor">@drawable/pill_text</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:minHeight">42dp</item>
+        <item name="android:minWidth">88dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+    </style>
+
+    <!-- Floating Settings Drawer component styles -->
+    <style name="DrawerCardRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">58dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:background">@drawable/drawer_row_bg</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="DrawerStepperRow" parent="DrawerCardRow">
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">fill_horizontal</item>
+        <item name="android:minHeight">66dp</item>
+        <item name="android:paddingTop">11dp</item>
+        <item name="android:paddingBottom">9dp</item>
+    </style>
+
+    <style name="DrawerSegmentButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/drawer_seg_bg</item>
+        <item name="android:textColor">@drawable/drawer_seg_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="DrawerSectionLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/glass_text_secondary</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+    </style>
+
+    <style name="DrawerBackPill">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:background">@drawable/drawer_back_bg</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+</resources>

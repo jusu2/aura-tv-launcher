@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="@color/drawer_row_pressed_top" android:endColor="@color/drawer_row_pressed_bottom" />
+            <stroke android:width="@dimen/glass_focus_edge_width" android:color="@color/glass_focus_edge" />
+            <corners android:radius="@dimen/drawer_row_radius" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="@color/drawer_row_focus_top" android:endColor="@color/drawer_row_focus_bottom" />
+            <stroke android:width="@dimen/glass_focus_edge_width" android:color="@color/glass_focus_edge" />
+            <corners android:radius="@dimen/drawer_row_radius" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/glass_selected" />
+            <stroke android:width="@dimen/glass_edge_width" android:color="@color/glass_focus_edge" />
+            <corners android:radius="@dimen/drawer_row_radius" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="@color/drawer_row_top" android:endColor="@color/drawer_row_bottom" />
+            <stroke android:width="@dimen/glass_edge_width" android:color="@color/drawer_row_edge" />
+            <corners android:radius="@dimen/drawer_row_radius" />
+        </shape>
+    </item>
+</selector>

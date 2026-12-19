@@ -1,0 +1,575 @@
+package com.gathin.tvhome
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.app.ActivityOptions
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.recyclerview.widget.RecyclerView
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+
+/** Luminous focus highlight frame with outer glow and single-shot diagonal sheen (0% idle GPU). */
+open class GlassView @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null
+) : View(context, attrs) {
+    private val density = resources.displayMetrics.density
+    private val inset = INSET_DP * density
+    private val ringStep = inset / GLOW_RINGS
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * density }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ringStep + 0.5f }
+    private val sheenGradient = LinearGradient(
+        -0.35f, -0.35f, 0.35f, 0.35f,
+        intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+    )
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2.6f * density; shader = sheenGradient
+    }
+    private val sheenMatrix = Matrix()
+    private val rect = RectF()
+    private var radius = 12f * density
+    private var glowRgb = 0xFFFFFF
+    private var glowAlpha = 0x30
+    private var targetRgb = 0xFFFFFF
+    private var targetAlpha = 0x30
+    private var accentAnimator: ValueAnimator? = null
+    private var sheenProgress = -1f
+    private var preferHardwareLayer = false
+    private var shaderHeight = -1
+    private var shaderColor = 0
+
+    private val sheenAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = Motion.SHEEN_SWEEP_MS.toLong(); interpolator = Motion.DECEL_SOFT
+        addUpdateListener { sheenProgress = it.animatedFraction; invalidate() }
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(a: Animator) {
+                if (sheenProgress >= 0f) { sheenProgress = -1f; syncLayerType(); invalidate() }
+            }
+        })
+    }
+
+    fun setHardwareLayer(enabled: Boolean) { preferHardwareLayer = enabled; syncLayerType() }
+
+    private fun syncLayerType() {
+        val animating = sheenProgress >= 0f || accentAnimator?.isRunning == true
+        val desired = if (!animating && preferHardwareLayer) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE
+        if (layerType != desired) setLayerType(desired, null)
+    }
+
+    fun setAccent(argb: Int, animate: Boolean = false) {
+        val nextRgb = if (argb == 0) 0xFFFFFF else argb and 0xFFFFFF
+        val nextAlpha = if (argb == 0) 0x30 else 0x70
+        if (nextRgb == targetRgb && nextAlpha == targetAlpha) return
+        targetRgb = nextRgb; targetAlpha = nextAlpha
+        accentAnimator?.cancel(); accentAnimator = null
+        if (!animate || !isAttachedToWindow || visibility != VISIBLE) {
+            glowRgb = nextRgb; glowAlpha = nextAlpha; syncLayerType(); invalidate(); return
+        }
+        val startColor = (glowAlpha shl 24) or glowRgb
+        val endColor = (nextAlpha shl 24) or nextRgb
+        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Motion.FOCUS_ACCENT_MS.toLong(); interpolator = Motion.DECEL_SOFT
+            addUpdateListener {
+                val mixed = ColorEngine.lerpArgb(startColor, endColor, it.animatedFraction)
+                glowAlpha = (mixed ushr 24) and 0xFF; glowRgb = mixed and 0xFFFFFF; invalidate()
+            }
+        }
+        anim.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(a: Animator) {
+                if (accentAnimator === anim) { accentAnimator = null; syncLayerType(); invalidate() }
+            }
+        })
+        accentAnimator = anim; anim.start(); syncLayerType()
+    }
+
+    fun triggerSheen(animate: Boolean) {
+        cancelSheen()
+        if (!animate || !isAttachedToWindow || visibility != VISIBLE) return
+        sheenProgress = 0f; sheenAnimator.start(); syncLayerType()
+    }
+
+    fun cancelSheen() {
+        if (sheenAnimator.isRunning) sheenAnimator.cancel()
+        if (sheenProgress >= 0f) { sheenProgress = -1f; syncLayerType(); invalidate() }
+    }
+
+    fun settleAccent() {
+        cancelSheen(); accentAnimator?.cancel(); accentAnimator = null; syncLayerType()
+        if (glowRgb != targetRgb || glowAlpha != targetAlpha) {
+            glowRgb = targetRgb; glowAlpha = targetAlpha; invalidate()
+        }
+    }
+
+    override fun onDetachedFromWindow() { settleAccent(); super.onDetachedFromWindow() }
+    fun setRadius(px: Float) { if (abs(radius - px) >= 0.1f) { radius = px; invalidate() } }
+
+    override fun onDraw(canvas: Canvas) {
+        rect.set(inset, inset, width - inset, height - inset)
+        val halfAlpha = glowAlpha shr 1
+        for (i in 0 until GLOW_RINGS) {
+            val o = ringStep * (i + 0.5f)
+            val t = 1f - i.toFloat() / GLOW_RINGS
+            glow.color = (Math.round(halfAlpha * t) shl 24) or glowRgb
+            canvas.drawRoundRect(rect.left - o, rect.top - o, rect.right + o, rect.bottom + o, radius + o, radius + o, glow)
+        }
+        val topColor = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() or glowRgb
+        if (accentAnimator?.isRunning == true) {
+            rim.shader = null; rim.color = topColor; shaderColor = 0
+        } else if (shaderHeight != height || shaderColor != topColor) {
+            shaderHeight = height; shaderColor = topColor
+            rim.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, topColor, (topColor and 0x00FFFFFF) or 0x99000000.toInt(), Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(rect, radius, radius, rim)
+
+        if (sheenProgress in 0f..<1f && rect.width() > 0f && rect.height() > 0f) {
+            val sweep = -0.35f + 1.7f * sheenProgress
+            val span = maxOf(rect.width(), rect.height()) * 0.45f
+            sheenMatrix.setScale(span, span)
+            sheenMatrix.postTranslate(rect.left + rect.width() * sweep, rect.top + rect.height() * sweep)
+            sheenGradient.setLocalMatrix(sheenMatrix)
+            sheen.alpha = Math.round(230f * sin(sheenProgress * PI).toFloat())
+            canvas.drawRoundRect(rect, radius, radius, sheen)
+        }
+    }
+
+    companion object {
+        private const val INSET_DP = 6f
+        private const val GLOW_RINGS = 4
+    }
+}
+
+/** Time-of-day full-screen sky gradient rendered once per minute onto a compact 480x270 bitmap. */
+open class SkyView @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null
+) : View(context, attrs) {
+    private var intensity = 0
+    private var lastMinute = -1
+    private var texture: Bitmap? = null
+    private var drawable: BitmapDrawable? = null
+
+    override fun hasOverlappingRendering(): Boolean = false
+
+    fun setIntensity(percent: Int) {
+        intensity = percent.coerceIn(0, 100)
+        alpha = intensity / 100f
+        visibility = if (intensity == 0) GONE else VISIBLE
+        if (intensity > 0) render(true)
+    }
+
+    fun update() { if (intensity > 0 && visibility == VISIBLE) render(false) }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (intensity > 0) render(true) }
+
+    private fun render(force: Boolean) {
+        val now = Calendar.getInstance()
+        val minute = Sky.minuteOfDay(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE))
+        if (!force && minute == lastMinute) return
+        lastMinute = minute
+        val lat = context.getString(R.string.latitude); val lon = context.getString(R.string.longitude)
+        val sun = if (lat.isNotEmpty() && lon.isNotEmpty()) {
+            runCatching { Sun.riseAndSet(LocalDate.now(), lat.toDouble(), lon.toDouble(), ZoneId.systemDefault()) }.getOrNull()
+        } else null
+        val sky = if (sun == null) Sky.at(minute) else Sky.at(minute, sun[0], sun[1])
+        val bmp = texture ?: Bitmap.createBitmap(TEX_W, TEX_H, Bitmap.Config.ARGB_8888).also { texture = it }
+        val canvas = Canvas(bmp).apply { drawColor(0, PorterDuff.Mode.CLEAR) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.shader = LinearGradient(0f, 0f, 0f, TEX_H.toFloat(), intArrayOf(sky.top, sky.mid, sky.bottom), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat(), paint)
+        if (sky.sun > 0) {
+            val warm = Sky.lerpColor(sky.bottom, 0xFFFFD9A0.toInt(), 0.65f)
+            paint.shader = RadialGradient(
+                sky.sunX * TEX_W, TEX_H * 0.80f, TEX_W * 0.55f,
+                intArrayOf((sky.sun shl 24) or (warm and 0x00FFFFFF), warm and 0x00FFFFFF),
+                floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat(), paint)
+        }
+        if (drawable == null) {
+            drawable = BitmapDrawable(resources, bmp).apply { setDither(true); isFilterBitmap = true; gravity = Gravity.FILL }
+            background = drawable
+        }
+        invalidate()
+    }
+
+    companion object { private const val TEX_W = 480; private const val TEX_H = 270 }
+}
+
+/** Focus destination in viewport and content coordinates; independent of animation progress. */
+class FocusAnchor {
+    var x = 0f
+    var y = 0f
+    var shiftX = 0f
+    var shiftY = 0f
+
+    fun moveTo(nextX: Float, nextY: Float): Boolean {
+        if (abs(x - nextX) <= 0.5f && abs(y - nextY) <= 0.5f) return false
+        x = nextX; y = nextY; return true
+    }
+
+    fun scrollBy(dx: Int, dy: Int) { x -= dx; y -= dy; shiftX -= dx; shiftY -= dy }
+    fun reset(x: Float, y: Float) { this.x = x; this.y = y; shiftX = 0f; shiftY = 0f }
+    fun contentX(): Float = x - shiftX
+    fun contentY(): Float = y - shiftY
+}
+
+/** Reusable spring + damped directional micro-tilt per visible tile; zero per-frame allocation. */
+class TileMotion(
+    private val card: View,
+    private val banner: View?,
+    private val icon: View?,
+    focusScale: Float,
+    density: Float,
+    bounce: Boolean,
+    dock: Boolean
+) {
+    constructor(card: View, focusScale: Float, density: Float, bounce: Boolean, dock: Boolean) :
+        this(card, null, null, focusScale, density, bounce, dock)
+
+    private val scaleDelta = focusScale - 1f
+    private val elevation = DOCK_LIFT_DP * density
+    private val parallaxPx = PARALLAX_DP * density
+    private var lift = if (dock) elevation else 0f
+    private var amount = 0f
+    private var target = 0f
+    private var tiltX = 0f
+    private var tiltY = 0f
+
+    private fun prop(name: String, get: () -> Float, set: (Float) -> Unit) =
+        object : FloatPropertyCompat<TileMotion>(name) {
+            override fun getValue(o: TileMotion) = get()
+            override fun setValue(o: TileMotion, v: Float) = set(v)
+        }
+
+    private val spring = SpringAnimation(this, prop("tileEmphasis", { amount }, ::apply)).also { Motion.configureTileFocus(it, bounce) }
+    private val tiltSpringX = SpringAnimation(this, prop("tileTiltX", { tiltX }) { tiltX = it; applyTilt() }).also(Motion::configureTileTilt)
+    private val tiltSpringY = SpringAnimation(this, prop("tileTiltY", { tiltY }) { tiltY = it; applyTilt() }).also(Motion::configureTileTilt)
+
+    init {
+        val release = DynamicAnimation.OnAnimationEndListener { _, _, _, _ -> syncLayerType() }
+        spring.addEndListener(release); tiltSpringX.addEndListener(release); tiltSpringY.addEndListener(release)
+    }
+
+    fun setDock(dock: Boolean) {
+        val next = if (dock) elevation else 0f
+        if (lift != next) { lift = next; apply(amount) }
+    }
+
+    fun moveTo(value: Float, animate: Boolean) {
+        if (!animate) { target = value; spring.cancel(); apply(value); syncLayerType() }
+        else if (value != target || (!spring.isRunning && abs(value - amount) > 0.002f)) {
+            target = value; spring.animateToFinalPosition(value); syncLayerType()
+        }
+    }
+
+    fun impulse(dirX: Int, dirY: Int, animate: Boolean) {
+        if (!animate || (dirX == 0 && dirY == 0)) { clearTilt(); return }
+        if (dirX != 0) {
+            val s = if (dirX > 0) 1f else -1f
+            tiltX = s * 0.65f; tiltSpringX.setStartValue(tiltX); tiltSpringX.setStartVelocity(s * 3.5f); tiltSpringX.animateToFinalPosition(0f)
+        }
+        if (dirY != 0) {
+            val s = if (dirY > 0) 1f else -1f
+            tiltY = s * 0.65f; tiltSpringY.setStartValue(tiltY); tiltSpringY.setStartVelocity(s * 3.5f); tiltSpringY.animateToFinalPosition(0f)
+        }
+        applyTilt(); syncLayerType()
+    }
+
+    fun settle() { clearTilt(); moveTo(target, false) }
+    fun reset() { clearTilt(); moveTo(0f, false) }
+
+    private fun clearTilt() {
+        tiltSpringX.cancel(); tiltSpringY.cancel()
+        if (tiltX != 0f || tiltY != 0f) { tiltX = 0f; tiltY = 0f; applyTilt() }
+        syncLayerType()
+    }
+
+    private fun syncLayerType() {
+        val desired = if (!tiltSpringX.isRunning && !tiltSpringY.isRunning && spring.isRunning) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+        if (card.layerType != desired) card.setLayerType(desired, null)
+    }
+
+    private fun apply(value: Float) {
+        amount = value
+        val scale = 1f + scaleDelta * value
+        card.scaleX = scale; card.scaleY = scale
+        card.translationY = -lift * value
+        card.translationZ = elevation * maxOf(0f, value)
+    }
+
+    private fun applyTilt() {
+        card.rotationY = tiltDegrees(tiltX); card.rotationX = -tiltDegrees(tiltY)
+        banner?.let { it.translationX = parallaxOffset(-tiltX, parallaxPx); it.translationY = parallaxOffset(-tiltY, parallaxPx) }
+        icon?.let { it.translationX = parallaxOffset(-tiltX, parallaxPx * 1.25f); it.translationY = parallaxOffset(-tiltY, parallaxPx * 1.25f) }
+    }
+
+    companion object {
+        const val DOCK_LIFT_DP = 8f
+        const val MAX_TILT_DEG = 2.8f
+        const val PARALLAX_DP = 2.5f
+
+        fun influence(position: Int, focused: Int): Float = when {
+            focused < 0 -> 0f
+            else -> when (abs(position - focused)) { 0 -> 1f; 1 -> 0.32f; 2 -> 0.06f; else -> 0f }
+        }
+
+        fun tiltDegrees(impulse: Float): Float = (impulse * MAX_TILT_DEG).coerceIn(-MAX_TILT_DEG, MAX_TILT_DEG)
+        fun parallaxOffset(impulse: Float, maxPx: Float): Float = (impulse * maxPx).coerceIn(-maxPx, maxPx)
+    }
+}
+
+/** Unified focus-frame geometry, spring tracking, and scroll compensation for Home grid & Library shelf. */
+class FocusHighlight(
+    private val root: ViewGroup,
+    private val grid: RecyclerView,
+    private val glass: GlassView,
+    private val animations: Boolean,
+    private val reduced: Boolean,
+    overshoot: Boolean,
+    advancedEffects: Boolean,
+    private var cornerRadius: Int,
+    private val scaleRadiusWithTile: Boolean,
+    paddingDp: Float
+) : AutoCloseable {
+    internal constructor(root: ViewGroup, grid: RecyclerView, glass: GlassView, config: Config) : this(
+        root, grid, glass, config.animations, config.reducedMotion, config.focusOvershoot,
+        config.advancedEffects, config.cardCornerRadius, true, 6f
+    )
+
+    private val density = root.resources.displayMetrics.density
+    private val pad = paddingDp * density
+    private val rect = Rect()
+    private val anchor = FocusAnchor()
+    private val springX = SpringAnimation(glass, object : FloatPropertyCompat<View>("focusContentX") {
+        override fun getValue(v: View) = v.translationX - anchor.shiftX
+        override fun setValue(v: View, value: Float) { v.translationX = value + anchor.shiftX }
+    }).also { Motion.configureFocusHighlight(it, overshoot, advancedEffects, reduced) }
+    private val springY = SpringAnimation(glass, object : FloatPropertyCompat<View>("focusContentY") {
+        override fun getValue(v: View) = v.translationY - anchor.shiftY
+        override fun setValue(v: View, value: Float) { v.translationY = value + anchor.shiftY }
+    }).also { Motion.configureFocusHighlight(it, overshoot, advancedEffects, reduced) }
+
+    private var card: View? = null
+    private var scale = 1f
+    private var lift = 0f
+    private var shown = false
+
+    private val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refit() }
+    private val scroll = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+            if (!shown) return
+            anchor.scrollBy(dx, dy)
+            glass.translationX -= dx; glass.translationY -= dy
+        }
+    }
+
+    init { grid.addOnScrollListener(scroll); grid.addOnLayoutChangeListener(layout) }
+
+    fun focus(card: View, scale: Float, lift: Float): Int {
+        this.card = card; this.scale = scale; this.lift = lift; fit(); return rect.top
+    }
+
+    fun setCornerRadius(cornerRadiusDp: Int) {
+        if (cornerRadius != cornerRadiusDp) { cornerRadius = cornerRadiusDp; refit() }
+    }
+
+    private fun refit() { card?.let { if (it.isFocused && it.isAttachedToWindow) fit() } }
+
+    private fun fit() {
+        val c = card ?: return
+        if (c.width <= 0 || c.parent == null) return
+        rect.set(0, 0, c.width, c.height)
+        root.offsetDescendantRectToMyCoords(c, rect)
+        val w = (c.width * scale + 2 * pad).toInt(); val h = (c.height * scale + 2 * pad).toInt()
+        if (glass.layoutParams.width != w || glass.layoutParams.height != h) {
+            glass.layoutParams = glass.layoutParams.apply { width = w; height = h }
+        }
+        glass.setRadius(if (scaleRadiusWithTile) AppAdapter.cornerRadius(c.width, density, cornerRadius) * scale else cornerRadius * density)
+        val x = rect.exactCenterX() - w / 2f; val y = rect.exactCenterY() - h / 2f - lift
+        if (!shown) {
+            springX.cancel(); springY.cancel(); anchor.reset(x, y)
+            glass.translationX = x; glass.translationY = y
+            glass.animate().withEndAction(null).cancel(); glass.setHardwareLayer(true)
+            if (animations && !reduced) glass.animate().alpha(1f).setDuration(Motion.FOCUS_FADE_IN_MS.toLong()).start() else glass.alpha = 1f
+            shown = true
+        } else if (anchor.moveTo(x, y)) {
+            if (animations) {
+                springX.animateToFinalPosition(anchor.contentX()); springY.animateToFinalPosition(anchor.contentY())
+                glass.triggerSheen(!reduced)
+            } else settle()
+        }
+    }
+
+    fun hide(animate: Boolean) {
+        card = null; glass.cancelSheen()
+        if (!shown && animate) return
+        shown = false; springX.cancel(); springY.cancel(); glass.animate().withEndAction(null).cancel()
+        if (animate && animations && !reduced) {
+            glass.animate().alpha(0f).setDuration(Motion.FOCUS_FADE_OUT_MS.toLong()).withEndAction { if (!shown) glass.setHardwareLayer(false) }.start()
+        } else { glass.alpha = 0f; glass.setHardwareLayer(false) }
+    }
+
+    fun settle() {
+        springX.cancel(); springY.cancel(); glass.animate().withEndAction(null).cancel(); glass.settleAccent()
+        glass.alpha = if (shown) 1f else 0f; glass.setHardwareLayer(shown)
+        if (shown) { glass.translationX = anchor.x; glass.translationY = anchor.y }
+    }
+
+    override fun close() { hide(false); grid.removeOnScrollListener(scroll); grid.removeOnLayoutChangeListener(layout) }
+}
+
+/** Shared launch transition and press feedback helpers. */
+object LaunchMotion {
+    fun options(context: Context, enabled: Boolean, reduced: Boolean): Bundle? =
+        if (!enabled) null else ActivityOptions.makeCustomAnimation(
+            context,
+            if (reduced) R.anim.app_open_reduced_enter else R.anim.app_open_enter,
+            if (reduced) R.anim.app_open_reduced_exit else R.anim.app_open_exit
+        ).toBundle()
+
+    fun confirmKey(code: Int): Boolean =
+        code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+    fun press(card: View, pressed: Boolean, focusedScale: Float, reduced: Boolean) {
+        card.animate().cancel()
+        val scale = focusedScale * if (pressed) 0.97f else 1f
+        card.animate().scaleX(scale).scaleY(scale)
+            .setDuration(Motion.duration(reduced, if (pressed) Motion.PRESS_DOWN_MS else Motion.PRESS_RELEASE_MS).toLong())
+            .setInterpolator(Motion.PRESS_CURVE).start()
+    }
+}
+
+/** Soft top-edge fade for scrolled rows; allocates hardware layer lazily only when scroll > 0. */
+class TopFade private constructor(private val length: Float) : RecyclerView.ItemDecoration() {
+    private val paint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    private var shaderHeight = -1f
+
+    override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        val fade = height(parent.computeVerticalScrollOffset(), length)
+        if (fade <= 0f) return
+        if (parent.layerType != View.LAYER_TYPE_HARDWARE) { parent.setLayerType(View.LAYER_TYPE_HARDWARE, null); return }
+        if (fade != shaderHeight) {
+            paint.shader = LinearGradient(0f, 0f, 0f, fade, 0xFF000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
+            shaderHeight = fade
+        }
+        c.drawRect(0f, 0f, parent.width.toFloat(), fade, paint)
+    }
+
+    companion object {
+        fun attach(grid: RecyclerView, length: Float) {
+            grid.addItemDecoration(TopFade(length))
+            grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    val desired = if (rv.computeVerticalScrollOffset() > 0) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+                    if (rv.layerType != desired) rv.setLayerType(desired, null)
+                }
+            })
+        }
+
+        fun height(scrolled: Int, length: Float): Float = scrolled.toFloat().coerceIn(0f, length)
+    }
+}
+
+/** Softened 96x54 cinematic artwork backdrop generator + reusable box-blur pass. */
+object HeroArt {
+    const val W = 96
+    const val H = 54
+    private const val SATURATION = 1.7f
+
+    fun from(live: Drawable?): Bitmap? {
+        if (live == null) return null
+        val d = live.constantState?.newDrawable()?.mutate() ?: live
+        val saved = Rect(d.bounds)
+        val big = Bitmap.createBitmap(W * 4, H * 4, Bitmap.Config.ARGB_8888)
+        Canvas(big).apply { drawColor(Color.BLACK); d.setBounds(0, 0, big.width, big.height); d.draw(this) }
+        d.bounds = saved
+        val half = Bitmap.createScaledBitmap(big, W * 2, H * 2, true); big.recycle()
+        val small = Bitmap.createScaledBitmap(half, W, H, true); half.recycle()
+
+        val px = IntArray(W * H).also { small.getPixels(it, 0, W, 0, 0, W, H) }
+        for (i in px.indices) {
+            val p = px[i]
+            val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
+            val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            px[i] = Color.rgb(
+                Math.round(lum + (r - lum) * SATURATION).coerceIn(0, 255),
+                Math.round(lum + (g - lum) * SATURATION).coerceIn(0, 255),
+                Math.round(lum + (b - lum) * SATURATION).coerceIn(0, 255)
+            )
+        }
+        val scratch = IntArray(px.size)
+        repeat(3) { boxBlur(px, scratch, W, H, 2, true); boxBlur(scratch, px, W, H, 2, false) }
+        val out = if (small.isMutable) small else small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() }
+        out.setPixels(px, 0, W, 0, 0, W, H)
+        return out
+    }
+
+    fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
+        val lines = if (horizontal) h else w; val length = if (horizontal) w else h; val span = 2 * radius + 1
+        for (line in 0 until lines) {
+            var r = 0; var g = 0; var b = 0
+            for (k in -radius..radius) {
+                val j = k.coerceIn(0, length - 1)
+                val p = src[if (horizontal) line * w + j else j * w + line]
+                r += (p ushr 16) and 255; g += (p ushr 8) and 255; b += p and 255
+            }
+            for (i in 0 until length) {
+                dst[if (horizontal) line * w + i else i * w + line] =
+                    0xFF000000.toInt() or ((r / span) shl 16) or ((g / span) shl 8) or (b / span)
+                val rem = maxOf(0, i - radius); val add = minOf(length - 1, i + radius + 1)
+                val old = src[if (horizontal) line * w + rem else rem * w + line]
+                val next = src[if (horizontal) line * w + add else add * w + line]
+                r += ((next ushr 16) and 255) - ((old ushr 16) and 255)
+                g += ((next ushr 8) and 255) - ((old ushr 8) and 255)
+                b += (next and 255) - (old and 255)
+            }
+        }
+    }
+}
+
+/** Shared glass surface and focus policy for native dialogs. */
+class GlassDialogBuilder(context: Context) : AlertDialog.Builder(context) {
+    override fun create(): AlertDialog = super.create().apply {
+        setOnShowListener {
+            window?.decorView?.let { GlassSurface.apply(it, false); FocusMotion.install(it) }
+        }
+    }
+}
+
+/** Resolves the shared UI typeface for code-created views, including locale-specific font fallback. */
+object UiFont {
+    fun get(context: Context): Typeface {
+        val res = context.resources
+        val value = TypedValue().also { res.getValue(R.string.font_ui, it, true) }
+        val name = value.string.toString()
+        return if (name.startsWith("res/")) res.getFont(value.resourceId) else Typeface.create(name, Typeface.NORMAL)
+    }
+}

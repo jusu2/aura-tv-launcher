@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared material tokens: desktop pills, settings, menus and dialogs. -->
+    <color name="glass_panel_top">#CE303744</color>
+    <color name="glass_panel_bottom">#EC131A25</color>
+    <color name="glass_edge">#45FFFFFF</color>
+    <color name="glass_control_top">#28FFFFFF</color>
+    <color name="glass_control_bottom">#1037475B</color>
+    <color name="glass_focus_top">#6876879E</color>
+    <color name="glass_focus_bottom">#A02D3A50</color>
+    <color name="glass_focus_edge">#E0EDF5FF</color>
+    <color name="glass_selected">#405F7798</color>
+    <color name="glass_text">#FFF5F8FF</color>
+    <color name="glass_text_secondary">#B8E2EAF4</color>
+    <color name="glass_accent">#FFDCEBFF</color>
+    <dimen name="glass_panel_radius">20dp</dimen>
+    <dimen name="glass_control_radius">14dp</dimen>
+    <dimen name="glass_pill_radius">21dp</dimen>
+    <dimen name="glass_edge_width">1dp</dimen>
+    <color name="glass_pressed_top">#9076879E</color>
+    <color name="glass_pressed_bottom">#C03D4C63</color>
+    <color name="glass_text_disabled">#66E2EAF4</color>
+    <color name="glass_divider">#26FFFFFF</color>
+    <color name="glass_success">#FF70D9A0</color>
+    <color name="glass_success_surface">#FF246E58</color>
+    <dimen name="glass_focus_edge_width">2dp</dimen>
+    <dimen name="ui_panel_padding">24dp</dimen>
+    <dimen name="ui_menu_padding">8dp</dimen>
+    <dimen name="hero_dock_gap">44dp</dimen>
+
+    <!-- Floating liquid-glass settings drawer tokens -->
+    <dimen name="drawer_width">386dp</dimen>
+    <dimen name="drawer_margin">18dp</dimen>
+    <dimen name="drawer_row_radius">15dp</dimen>
+    <dimen name="drawer_seg_radius">10dp</dimen>
+    <color name="drawer_row_top">#1CFFFFFF</color>
+    <color name="drawer_row_bottom">#0A2A384D</color>
+    <color name="drawer_row_edge">#24FFFFFF</color>
+    <color name="drawer_row_focus_top">#4A90B4DF</color>
+    <color name="drawer_row_focus_bottom">#78304462</color>
+    <color name="drawer_row_pressed_top">#6890B4DF</color>
+    <color name="drawer_row_pressed_bottom">#963A5070</color>
+    <color name="drawer_seg_selected_bg">#EDF5FAFF</color>
+    <color name="drawer_seg_selected_text">#FF0D1726</color>
+    <color name="drawer_switch_off">#36FFFFFF</color>
+    <color name="drawer_switch_on">#FF4CD98A</color>
+    <color name="drawer_switch_on_rim">#80B8FFD7</color>
+    <color name="drawer_track_bg">#30FFFFFF</color>
+    <color name="drawer_track_fill_start">#FF7DD3FC</color>
+    <color name="drawer_track_fill_end">#FFE6F2FF</color>
+    <color name="drawer_pill_bg">#22FFFFFF</color>
+    <color name="drawer_status_warn">#FFFBBF24</color>
+    <color name="drawer_badge_sky_bg">#3338BDF8</color>
+    <color name="drawer_badge_sky_tint">#FF93E2FF</color>
+    <color name="drawer_badge_emerald_bg">#3334D399</color>
+    <color name="drawer_badge_emerald_tint">#FF86F0C5</color>
+    <color name="drawer_badge_violet_bg">#33A78BFA</color>
+    <color name="drawer_badge_violet_tint">#FFD2C2FF</color>
+    <color name="drawer_badge_amber_bg">#33FBBF24</color>
+    <color name="drawer_badge_amber_tint">#FFFDE08A</color>
+</resources>

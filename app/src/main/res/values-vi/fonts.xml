@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Outfit lacks Vietnamese accented letters; use a complete family with a similar visual weight. -->
+<resources>
+    <string name="font_ui" translatable="false">sans-serif-medium</string>
+</resources>

@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pageSystem"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="none"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="2dp"
+        android:paddingBottom="10dp"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <TextView
+            android:id="@+id/backSystem"
+            style="@style/DrawerBackPill"
+            android:drawableStart="@drawable/ic_drawer_back"
+            android:drawablePadding="4dp"
+            android:text="@string/drawer_back"
+            android:textColor="@color/glass_accent"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_system_home" />
+
+        <LinearLayout
+            android:id="@+id/defaultHomeChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:orientation="vertical">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/home_settings"
+                        android:textColor="@color/glass_text"
+                        android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/defaultHomeBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:paddingStart="7dp"
+                        android:paddingEnd="7dp"
+                        android:paddingTop="1dp"
+                        android:paddingBottom="1dp"
+                        android:background="@drawable/drawer_pill_bg"
+                        android:textColor="@color/glass_success"
+                        android:textSize="11sp" />
+                </LinearLayout>
+                <TextView
+                    android:id="@+id/defaultHomeStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:textColor="@color/glass_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_drawer_chevron"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/homeHelperChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp"
+            android:drawableEnd="@drawable/ic_drawer_chevron"
+            android:text="@string/home_helper_settings"
+            android:textColor="@color/drawer_status_warn"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_system_tools" />
+
+        <LinearLayout
+            android:id="@+id/hiddenAppsChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/hidden_apps_title"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+            <TextView
+                android:id="@+id/hiddenAppsBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:background="@drawable/drawer_pill_bg"
+                android:textColor="@color/glass_text_secondary"
+                android:textSize="12sp" />
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_drawer_chevron"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/openOnStartChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/open_on_start_label"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+            <TextView
+                android:id="@+id/openOnStartValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:background="@drawable/drawer_pill_bg"
+                android:textColor="@color/glass_accent"
+                android:textSize="12sp" />
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_drawer_chevron"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/followThemeChoice"
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/follow_theme"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/follow_theme_hint"
+                    android:textColor="@color/glass_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/followThemeBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:background="@drawable/drawer_pill_bg"
+                android:textColor="@color/glass_accent"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvSettingsChoice"
+            style="@style/DrawerCardRow"
+            android:drawableEnd="@drawable/ic_drawer_chevron"
+            android:text="@string/tv_settings"
+            android:textColor="@color/glass_text"
+            android:textSize="14sp" />
+    </LinearLayout>
+</ScrollView>
