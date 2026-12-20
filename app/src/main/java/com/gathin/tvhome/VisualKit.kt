@@ -9,10 +9,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
@@ -47,7 +49,7 @@ open class GlassView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val inset = INSET_DP * density
     private val ringStep = inset / GLOW_RINGS
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * density }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.0f * density }
     private val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val sheenGradient = LinearGradient(
         -0.35f, -0.35f, 0.35f, 0.35f,
@@ -103,7 +105,9 @@ open class GlassView @JvmOverloads constructor(
         targetRgb = nextRgb; targetAlpha = nextAlpha
         accentAnimator?.cancel(); accentAnimator = null
         if (!animate || !isAttachedToWindow || visibility != VISIBLE) {
-            glowRgb = nextRgb; glowAlpha = nextAlpha; invalidate(); return
+            glowRgb = nextRgb; glowAlpha = nextAlpha
+            syncGlowFilter(); syncRimShader(height)
+            invalidate(); return
         }
         val startColor = (glowAlpha shl 24) or glowRgb
         val endColor = (nextAlpha shl 24) or nextRgb
@@ -111,12 +115,15 @@ open class GlassView @JvmOverloads constructor(
             duration = Motion.FOCUS_ACCENT_MS.toLong(); interpolator = Motion.DECEL_SOFT
             addUpdateListener {
                 val mixed = ColorEngine.lerpArgb(startColor, endColor, it.animatedFraction)
-                glowAlpha = (mixed ushr 24) and 0xFF; glowRgb = mixed and 0xFFFFFF; invalidate()
+                glowAlpha = (mixed ushr 24) and 0xFF; glowRgb = mixed and 0xFFFFFF
+                syncGlowFilter(); rim.shader = null; shaderColor = 0
+                rim.color = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(0xFF000000.toInt() or glowRgb, 0.45f)
+                invalidate()
             }
         }
         anim.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(a: Animator) {
-                if (accentAnimator === anim) { accentAnimator = null; invalidate() }
+                if (accentAnimator === anim) { accentAnimator = null; syncRimShader(height); invalidate() }
             }
         })
         accentAnimator = anim; anim.start()
@@ -136,14 +143,44 @@ open class GlassView @JvmOverloads constructor(
     fun settleAccent() {
         cancelSheen(); accentAnimator?.cancel(); accentAnimator = null
         if (glowRgb != targetRgb || glowAlpha != targetAlpha) {
-            glowRgb = targetRgb; glowAlpha = targetAlpha; invalidate()
+            glowRgb = targetRgb; glowAlpha = targetAlpha
+            syncGlowFilter(); syncRimShader(height)
+            invalidate()
         }
     }
 
     override fun onDetachedFromWindow() { settleAccent(); releaseCache(); super.onDetachedFromWindow() }
-    fun setRadius(px: Float) { if (abs(radius - px) >= 0.1f) { radius = px; invalidate() } }
+    fun setRadius(px: Float) { if (abs(radius - px) >= 0.1f) { radius = px; rebuildGlowBitmap(width, height); invalidate() } }
 
-    private fun ensureGlowBitmap(w: Int, h: Int): Bitmap? {
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildGlowBitmap(w, h)
+        syncGlowFilter()
+        syncRimShader(h)
+    }
+
+    private fun syncGlowFilter() {
+        if (glowFilterRgb == glowRgb) return
+        glowFilterRgb = glowRgb
+        glowPaint.colorFilter = if (glowRgb == 0xFFFFFF) null else LightingColorFilter(0xFF000000.toInt() or glowRgb, 0)
+    }
+
+    private fun syncRimShader(h: Int) {
+        if (h <= 0 || accentAnimator?.isRunning == true) return
+        val midColor = if (glowRgb == 0xFFFFFF) 0xE6FFFFFF.toInt() else 0xFF000000.toInt() or glowRgb
+        if (shaderHeight == h && shaderColor == midColor) return
+        shaderHeight = h; shaderColor = midColor
+        val topColor = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(midColor, 0.45f)
+        val bottomColor = (midColor and 0x00FFFFFF) or 0x92000000.toInt()
+        rim.shader = LinearGradient(
+            0f, inset, 0f, maxOf(inset + 1f, h - inset),
+            intArrayOf(topColor, midColor, bottomColor),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun rebuildGlowBitmap(w: Int, h: Int): Bitmap? {
         if (w <= 0 || h <= 0) return null
         val existing = glowBitmap
         if (existing != null && !existing.isRecycled && glowCacheW == w && glowCacheH == h && abs(glowCacheRadius - radius) < 0.1f) {
@@ -174,22 +211,13 @@ open class GlassView @JvmOverloads constructor(
         val w = width; val h = height
         if (w <= 0 || h <= 0) return
         rect.set(inset, inset, w - inset, h - inset)
-        ensureGlowBitmap(w, h)?.let { bmp ->
-            if (glowFilterRgb != glowRgb) {
-                glowFilterRgb = glowRgb
-                glowPaint.colorFilter = if (glowRgb == 0xFFFFFF) null else LightingColorFilter(0xFF000000.toInt() or glowRgb, 0)
-            }
+        val bmp = glowBitmap?.takeUnless { it.isRecycled } ?: rebuildGlowBitmap(w, h)
+        if (bmp != null) {
             glowPaint.alpha = glowAlpha
             fullBounds.set(0f, 0f, w.toFloat(), h.toFloat())
             canvas.drawBitmap(bmp, null, fullBounds, glowPaint)
         }
-        val topColor = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() or glowRgb
-        if (accentAnimator?.isRunning == true) {
-            rim.shader = null; rim.color = topColor; shaderColor = 0
-        } else if (shaderHeight != h || shaderColor != topColor) {
-            shaderHeight = h; shaderColor = topColor
-            rim.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, topColor, (topColor and 0x00FFFFFF) or 0x99000000.toInt(), Shader.TileMode.CLAMP)
-        }
+        if (rim.shader == null && accentAnimator?.isRunning != true) syncRimShader(h)
         canvas.drawRoundRect(rect, radius, radius, rim)
 
         if (sheenProgress in 0f..<1f && rect.width() > 0f && rect.height() > 0f) {
@@ -595,6 +623,51 @@ object HeroArt {
             }
         }
     }
+}
+
+/** Zero-allocation inner Fresnel hairline bevel for app tiles so dark and light banners share jewel-cut edges. */
+internal class TileRimDrawable(private val density: Float, private var cornerRadiusDp: Int) : Drawable() {
+    private val strokeW = 0.85f * density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = strokeW
+    }
+    private val rect = RectF()
+    private var radiusPx = 16f * density
+    private var rimAlpha = 255
+
+    fun setCornerRadiusDp(dp: Int) {
+        if (cornerRadiusDp == dp) return
+        cornerRadiusDp = dp
+        val b = bounds
+        if (!b.isEmpty) {
+            radiusPx = maxOf(0f, AppAdapter.cornerRadius(b.width(), density, cornerRadiusDp) - strokeW * 0.5f)
+            invalidateSelf()
+        }
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        val half = strokeW * 0.5f
+        rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+        radiusPx = maxOf(0f, AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp) - half)
+        paint.shader = LinearGradient(
+            0f, rect.top, 0f, maxOf(rect.top + 1f, rect.bottom),
+            OpticalGlass.fresnelColors(0x46, 0x16, 0x08, 0x1A),
+            OpticalGlass.FRESNEL_STOPS,
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (rimAlpha <= 0 || rect.width() <= 0f || rect.height() <= 0f) return
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        if (rimAlpha != alpha) { rimAlpha = alpha; paint.alpha = alpha; invalidateSelf() }
+    }
+    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 /** Shared glass surface and focus policy for native dialogs. */

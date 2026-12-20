@@ -29,9 +29,10 @@
                 android:layout_height="wrap_content"
                 android:format12Hour="h:mm"
                 android:format24Hour="HH:mm"
-                android:textColor="#E6FFFFFF"
-                android:textSize="120sp"
-                android:fontFamily="@string/font_ui"
+                android:textColor="#ECFFFFFF"
+                android:textSize="124sp"
+                android:fontFamily="@string/font_ui_light"
+                android:fontFeatureSettings="tnum"
                 android:letterSpacing="-0.04"
                 android:includeFontPadding="false" />
 
@@ -43,7 +44,7 @@
                 android:format24Hour=""
                 android:textColor="#99FFFFFF"
                 android:textSize="22sp"
-                android:fontFamily="@string/font_ui"
+                android:fontFamily="@string/font_ui_regular"
                 android:letterSpacing="0.08"
                 android:textAllCaps="true" />
         </LinearLayout>
@@ -57,7 +58,7 @@
             android:format24Hour="@string/date_format"
             android:textColor="#8CFFFFFF"
             android:textSize="18sp"
-            android:fontFamily="@string/font_ui"
+            android:fontFamily="@string/font_ui_regular"
             android:letterSpacing="0.14"
             android:textAllCaps="true" />
     </LinearLayout>

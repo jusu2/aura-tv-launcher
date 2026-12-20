@@ -45,7 +45,7 @@
             android:ellipsize="end"
             android:textColor="#FFFFFFFF"
             android:textSize="13sp"
-            android:fontFamily="@string/font_ui"
+            android:fontFamily="@string/font_ui_medium"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -63,6 +63,6 @@
         android:translationY="-6dp"
         android:textColor="#F2FFFFFF"
         android:textSize="14sp"
-        android:fontFamily="@string/font_ui"
-        android:letterSpacing="0.02" />
+        android:fontFamily="@string/font_ui_medium"
+        android:letterSpacing="0.015" />
 </FrameLayout>

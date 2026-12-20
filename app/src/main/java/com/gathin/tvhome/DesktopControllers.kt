@@ -225,10 +225,10 @@ internal class TopBarController(
         pill.contentDescription = pill.text
         pill.text = null
         pill.maxWidth = Int.MAX_VALUE
-        val pad = Math.round(10 * density)
+        val pad = Math.round(9 * density)
         pill.setPaddingRelative(pad, 0, pad, 0)
         pill.compoundDrawablePadding = 0
-        pill.layoutParams.width = Math.round(42 * density)
+        pill.layoutParams.width = Math.round(40 * density)
     }
 
     fun applyNetworkStatus(status: NetworkStatus) {

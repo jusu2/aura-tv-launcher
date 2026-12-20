@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- wifi_status_warnings: the Wi-Fi pill's icon while connected but not validated (a captive portal waiting for its
-     login page), orange; dark on the focused pill, as pill_icon_online. -->
+<!-- wifi_status_warnings: warm amber no-internet icon on both resting and focused obsidian glass. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:color="#FF111111" />
-    <item android:color="#FFFF9F0A" />
+    <item android:state_focused="true" android:color="#FFFDE067" />
+    <item android:color="#FFFFB82E" />
 </selector>

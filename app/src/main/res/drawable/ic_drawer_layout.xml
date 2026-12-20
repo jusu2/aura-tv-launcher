@@ -1,7 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aura Optical icon: floating glass dock and desktop canvas layout mark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp" android:height="20dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M4,5.5C4,4.67 4.67,4 5.5,4h4C10.33,4 11,4.67 11,5.5v4c0,0.83 -0.67,1.5 -1.5,1.5h-4C4.67,11 4,10.33 4,9.5v-4zM13,5.5C13,4.67 13.67,4 14.5,4h4C19.33,4 20,4.67 20,5.5v4c0,0.83 -0.67,1.5 -1.5,1.5h-4C13.67,11 13,10.33 13,9.5v-4zM4,14.5C4,13.67 4.67,13 5.5,13h4c0.83,0 1.5,0.67 1.5,1.5v4c0,0.83 -0.67,1.5 -1.5,1.5h-4C4.67,20 4,19.33 4,18.5v-4zM13,14.5c0,-0.83 0.67,-1.5 1.5,-1.5h4c0.83,0 1.5,0.67 1.5,1.5v4c0,0.83 -0.67,1.5 -1.5,1.5h-4c-0.83,0 -1.5,-0.67 -1.5,-1.5v-4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.22"
+        android:pathData="M6.75,13.75h10.5a1.5,1.5 0 0,1 1.5,1.5v1.25a1.5,1.5 0 0,1 -1.5,1.5h-10.5a1.5,1.5 0 0,1 -1.5,-1.5v-1.25a1.5,1.5 0 0,1 1.5,-1.5z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.75,4.25h12.5a2.5,2.5 0 0,1 2.5,2.5v10.5a2.5,2.5 0 0,1 -2.5,2.5h-12.5a2.5,2.5 0 0,1 -2.5,-2.5v-10.5a2.5,2.5 0 0,1 2.5,-2.5z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.65"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7,14h10a1.25,1.25 0 0,1 1.25,1.25v0.75a1.25,1.25 0 0,1 -1.25,1.25h-10a1.25,1.25 0 0,1 -1.25,-1.25v-0.75a1.25,1.25 0 0,1 1.25,-1.25zM7.5,8.75h4" />
 </vector>

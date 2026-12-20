@@ -5,17 +5,17 @@
         <item name="android:colorBackground">@android:color/black</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:colorAccent">@color/glass_accent</item>
-        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:alertDialogTheme">@style/Theme.TvHome.Dialog</item>
     </style>
 
     <style name="Theme.TvHome.Dialog" parent="android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/glass_panel</item>
         <item name="android:colorAccent">@color/glass_accent</item>
-        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:textColorPrimary">@color/glass_text</item>
         <item name="android:textColorSecondary">@color/glass_text_secondary</item>
-        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="android:backgroundDimAmount">0.38</item>
         <item name="android:buttonBarButtonStyle">@style/AuraDialogButton</item>
     </style>
 
@@ -27,36 +27,35 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:colorAccent">@color/glass_accent</item>
-        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:alertDialogTheme">@style/Theme.TvHome.Dialog</item>
     </style>
 
-    <!-- Desktop and menus share their glass material tokens. -->
+    <!-- Desktop and menus share their restrained obsidian glass pill tokens. -->
     <style name="TopButtonBase">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_height">40dp</item>
         <item name="android:layout_marginStart">10dp</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">20dp</item>
+        <item name="android:paddingStart">15dp</item>
+        <item name="android:paddingEnd">18dp</item>
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/pill_bg</item>
         <item name="android:textColor">@drawable/pill_text</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:fontFamily">@string/font_ui</item>
-        <item name="android:letterSpacing">0.01</item>
-        <item name="android:drawablePadding">9dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
+        <item name="android:letterSpacing">0.015</item>
+        <item name="android:drawablePadding">8dp</item>
         <item name="android:drawableTint">@drawable/pill_text</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
     </style>
     <style name="TopButton" parent="TopButtonBase" />
 
-    <!-- Icon-only pill: a 42dp circle (pill_bg's 21dp corners) with the 22dp icon centred by even padding. Give it a
-         contentDescription, since there is no text. -->
+    <!-- Icon-only pill: a 40dp circle (pill_bg's 20dp corners) with the 22dp icon centred by even 9dp padding. -->
     <style name="TopButtonIcon" parent="TopButtonBase">
-        <item name="android:layout_width">42dp</item>
-        <item name="android:paddingStart">10dp</item>
-        <item name="android:paddingEnd">10dp</item>
+        <item name="android:layout_width">40dp</item>
+        <item name="android:paddingStart">9dp</item>
+        <item name="android:paddingEnd">9dp</item>
         <item name="android:drawablePadding">0dp</item>
     </style>
 
@@ -73,14 +72,19 @@
         <item name="android:clickable">true</item>
     </style>
 
-    <!-- Shared text roles keep XML and programmatically built panels consistent. -->
+    <!-- Shared text roles establish a clear variable-font weight scale across XML and code panels. -->
     <style name="TextAppearance.Aura" parent="android:TextAppearance.Material.Body1">
-        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:textColor">@color/glass_text</item>
         <item name="android:textSize">15sp</item>
     </style>
-    <style name="TextAppearance.Aura.Title"><item name="android:textSize">22sp</item></style>
+    <style name="TextAppearance.Aura.Title">
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:letterSpacing">-0.015</item>
+    </style>
     <style name="TextAppearance.Aura.Caption">
+        <item name="android:fontFamily">@string/font_ui_regular</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">@color/glass_text_secondary</item>
     </style>
@@ -88,6 +92,8 @@
         <item name="android:textSize">11sp</item>
     </style>
     <style name="TextAppearance.Aura.Value">
+        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:textSize">17sp</item>
         <item name="android:textColor">@color/glass_accent</item>
     </style>
@@ -99,6 +105,7 @@
         <item name="android:gravity">center</item>
         <item name="android:textColor">@drawable/pill_text</item>
         <item name="android:background">@drawable/settings_choice_bg</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:textSize">12sp</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
@@ -106,9 +113,9 @@
     <style name="AuraDialogButton" parent="android:style/Widget.Material.Button.Borderless">
         <item name="android:background">@drawable/dialog_action_bg</item>
         <item name="android:textColor">@drawable/pill_text</item>
-        <item name="android:fontFamily">@string/font_ui</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:minHeight">42dp</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">40dp</item>
         <item name="android:minWidth">88dp</item>
         <item name="android:paddingStart">16dp</item>
         <item name="android:paddingEnd">16dp</item>
@@ -145,8 +152,9 @@
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/drawer_seg_bg</item>
         <item name="android:textColor">@drawable/drawer_seg_text</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:fontFamily">@string/font_ui</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
+        <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
     </style>
@@ -155,11 +163,12 @@
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/glass_text_secondary</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
         <item name="android:fontFamily">@string/font_ui</item>
         <item name="android:paddingStart">4dp</item>
-        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:layout_marginTop">13dp</item>
         <item name="android:layout_marginBottom">6dp</item>
     </style>
 
@@ -169,6 +178,7 @@
         <item name="android:gravity">center_vertical</item>
         <item name="android:paddingStart">10dp</item>
         <item name="android:paddingEnd">14dp</item>
+        <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:background">@drawable/drawer_back_bg</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>

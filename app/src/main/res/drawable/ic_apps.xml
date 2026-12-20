@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aura Optical icon: 2x2 rounded squircle app grid with duotone glass depth. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="22dp" android:height="22dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M4,4h4v4H4zM10,4h4v4h-4zM16,4h4v4h-4zM4,10h4v4H4zM10,10h4v4h-4zM16,10h4v4h-4zM4,16h4v4H4zM10,16h4v4h-4zM16,16h4v4h-4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.20"
+        android:pathData="M5.75,3.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2zM15.75,3.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2zM5.75,13.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2zM15.75,13.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.75,3.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2zM15.75,3.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2zM5.75,13.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2zM15.75,13.75h2.5a2,2 0 0,1 2,2v2.5a2,2 0 0,1 -2,2h-2.5a2,2 0 0,1 -2,-2v-2.5a2,2 0 0,1 2,-2z" />
 </vector>

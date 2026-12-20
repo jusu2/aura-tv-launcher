@@ -63,18 +63,31 @@ open class DockDecoration constructor(
 
     private val bandGradient = LinearGradient(
         0f, 0f, 0f, 1f,
-        if (lightGlass) 0x70FFFFFF else if (translucent) 0x8C121014.toInt() else 0xFF141416.toInt(),
-        if (lightGlass) 0x281D2430 else if (translucent) 0xA0101216.toInt() else 0xFF101216.toInt(),
+        if (lightGlass) 0x62FFFFFF else if (translucent) 0x8613161D.toInt() else 0xF212151C.toInt(),
+        if (lightGlass) 0x22101319 else if (translucent) 0xA40B0E14.toInt() else 0xFA0B0E14.toInt(),
         Shader.TileMode.CLAMP
     )
-    private val edgeGradient = LinearGradient(0f, 0f, 0f, 1f, 0x88FFFFFF.toInt(), 0x18FFFFFF, Shader.TileMode.CLAMP)
+    private val topSheenGradient = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(if (lightGlass) 0x26FFFFFF else 0x1AFFFFFF, 0x00FFFFFF),
+        floatArrayOf(0f, 0.30f),
+        Shader.TileMode.CLAMP
+    )
+    private val edgeGradient = LinearGradient(
+        0f, 0f, 0f, 1f,
+        OpticalGlass.fresnelColors(0x8E, 0x2A, 0x14, 0x2E),
+        OpticalGlass.FRESNEL_STOPS,
+        Shader.TileMode.CLAMP
+    )
     private val rimLightGradient = LinearGradient(
-        -1f, 0f, 1f, 0f, intArrayOf(0x00FFFFFF, 0xD9FFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        -1f, 0f, 1f, 0f, intArrayOf(0x00FFFFFF, 0xF0FFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
     )
 
     private val band = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = bandGradient }
+    private val topSheen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = topSheenGradient }
+    private val grain = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = OpticalGlass.grainShader() }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = density; shader = edgeGradient }
-    private val rimLight = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * density; shader = rimLightGradient }
+    private val rimLight = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f * density; shader = rimLightGradient }
     private val backing = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val frost = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val slabPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
@@ -139,9 +152,9 @@ open class DockDecoration constructor(
 
     fun setOpacity(opacity: Int) {
         val alpha = Math.round(opacity.coerceIn(0, 100) * 2.55f)
-        if (band.alpha == alpha && backing.color == ((alpha shl 24) or 0x1B2028)) return
-        band.alpha = alpha; frost.alpha = alpha; edge.alpha = alpha
-        backing.color = (alpha shl 24) or 0x1B2028
+        if (band.alpha == alpha && backing.color == ((alpha shl 24) or 0x12151C)) return
+        band.alpha = alpha; topSheen.alpha = alpha; grain.alpha = alpha; frost.alpha = alpha; edge.alpha = alpha
+        backing.color = (alpha shl 24) or 0x12151C
         host?.invalidate()
     }
 
@@ -284,6 +297,7 @@ open class DockDecoration constructor(
         val local = RectF(0f, 0f, w.toFloat(), h.toFloat())
         shaderMatrix.setScale(1f, local.height())
         bandGradient.setLocalMatrix(shaderMatrix)
+        topSheenGradient.setLocalMatrix(shaderMatrix)
         edgeGradient.setLocalMatrix(shaderMatrix)
 
         if (backdropShader != null) {
@@ -295,6 +309,8 @@ open class DockDecoration constructor(
             canvas.drawRoundRect(local, radius, radius, backing)
         }
         canvas.drawRoundRect(local, radius, radius, band)
+        canvas.drawRoundRect(local, radius, radius, topSheen)
+        canvas.drawRoundRect(local, radius, radius, grain)
         val halfStroke = edge.strokeWidth * 0.5f
         local.inset(halfStroke, halfStroke)
         canvas.drawRoundRect(local, maxOf(0f, radius - halfStroke), maxOf(0f, radius - halfStroke), edge)

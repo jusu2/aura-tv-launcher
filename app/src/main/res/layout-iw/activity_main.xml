@@ -76,7 +76,7 @@
             android:textColor="#FFFFFFFF"
             android:textSize="48sp"
             android:fontFamily="@string/font_ui"
-            android:letterSpacing="-0.02"
+            android:letterSpacing="-0.025"
             android:includeFontPadding="false"
             android:singleLine="true" />
 
@@ -91,7 +91,7 @@
             android:singleLine="true"
             android:textColor="#B3FFFFFF"
             android:textSize="15sp"
-            android:fontFamily="@string/font_ui"
+            android:fontFamily="@string/font_ui_regular"
             android:visibility="gone" />
 
         <LinearLayout
@@ -149,10 +149,10 @@
                         android:ellipsize="end"
                         android:format12Hour="@string/date_format"
                         android:format24Hour="@string/date_format"
-                        android:textColor="#A6FFFFFF"
-                        android:textSize="16sp"
-                        android:fontFamily="@string/font_ui"
-                        android:letterSpacing="0.14"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="15sp"
+                        android:fontFamily="@string/font_ui_medium"
+                        android:letterSpacing="0.12"
                         android:textAllCaps="true" />
 
                         <!-- Lunar date ("Lunar 13/9 · Year of the Horse"), shown when lunar_date is on. -->
@@ -164,10 +164,10 @@
                             android:layout_marginTop="4dp"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:textColor="#80FFFFFF"
-                            android:textSize="14sp"
-                            android:fontFamily="@string/font_ui"
-                            android:letterSpacing="0.14"
+                            android:textColor="#88FFFFFF"
+                            android:textSize="13sp"
+                            android:fontFamily="@string/font_ui_regular"
+                            android:letterSpacing="0.10"
                             android:textAllCaps="true"
                             android:visibility="gone" />
 
@@ -181,8 +181,9 @@
                             android:ellipsize="end"
                             android:textColor="#B3FFFFFF"
                             android:textSize="11sp"
-                            android:fontFamily="@string/font_ui"
-                            android:letterSpacing="0"
+                            android:fontFamily="@string/font_ui_regular"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="0.02"
                             android:includeFontPadding="false"
                             android:focusable="false"
                             android:visibility="gone" />
@@ -212,9 +213,9 @@
                         android:ellipsize="end"
                         android:layout_marginBottom="4dp"
                         android:textColor="#CCFFFFFF"
-                        android:textSize="17sp"
-                        android:fontFamily="@string/font_ui"
-                        android:letterSpacing="0.10"
+                        android:textSize="16sp"
+                        android:fontFamily="@string/font_ui_regular"
+                        android:letterSpacing="0.06"
                         android:shadowColor="#66000000"
                         android:shadowDy="1"
                         android:shadowRadius="4"
@@ -235,7 +236,7 @@
                         android:ellipsize="end"
                         android:textColor="#8CFFFFFF"
                         android:textSize="16sp"
-                        android:fontFamily="@string/font_ui"
+                        android:fontFamily="@string/font_ui_regular"
                         android:letterSpacing="0"
                         android:textAllCaps="false" />
 
@@ -257,7 +258,7 @@
                             android:format24Hour=""
                             android:textColor="#B3FFFFFF"
                             android:textSize="15sp"
-                            android:fontFamily="@string/font_ui"
+                            android:fontFamily="@string/font_ui_medium"
                             android:letterSpacing="0"
                             android:ellipsize="none"
                             android:textAllCaps="true" />
@@ -271,8 +272,9 @@
                             android:format24Hour="HH:mm"
                             android:textColor="#FFFFFFFF"
                             android:textSize="88sp"
-                            android:fontFamily="@string/font_ui"
-                            android:letterSpacing="-0.04"
+                            android:fontFamily="@string/font_ui_medium"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="-0.035"
                             android:includeFontPadding="false"
                             android:singleLine="true"
                             android:textDirection="ltr" />

@@ -1,5 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="@color/glass_focus_top" android:endColor="@color/glass_focus_bottom" />
+    <gradient android:angle="270" android:startColor="@color/glass_pill_focus_top" android:endColor="@color/glass_pill_focus_bottom" />
     <stroke android:width="@dimen/glass_focus_edge_width" android:color="@color/glass_focus_edge" />
     <corners android:radius="@dimen/glass_pill_radius" />
 </shape>

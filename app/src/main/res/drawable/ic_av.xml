@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aura Optical icon: sleek rounded AV / composite tri-pin connector. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp" android:height="20dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M5,2c0,-0.55 -0.45,-1 -1,-1S3,1.45 3,2v4H1v6c0,1.3 0.84,2.4 2,2.82V23h2v-8.18C6.16,14.4 7,13.3 7,12V6H5V2zM13,2c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v4H9v6c0,1.3 0.84,2.4 2,2.82V23h2v-8.18c1.16,-0.41 2,-1.51 2,-2.82V6h-2V2zM21,2c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v4h-2v6c0,1.3 0.84,2.4 2,2.82V23h2v-8.18c1.16,-0.41 2,-1.51 2,-2.82V6h-2V2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.18"
+        android:pathData="M4.25,7.25h3.5v5.25a1.75,1.75 0 0,1 -3.5,0zM10.25,7.25h3.5v5.25a1.75,1.75 0 0,1 -3.5,0zM16.25,7.25h3.5v5.25a1.75,1.75 0 0,1 -3.5,0z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.65"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6,3.5v3.5M4.25,7h3.5v5.5a1.75,1.75 0 0,1 -3.5,0zM6,14.25V20.5M12,3.5v3.5M10.25,7h3.5v5.5a1.75,1.75 0 0,1 -3.5,0zM12,14.25V20.5M18,3.5v3.5M16.25,7h3.5v5.5a1.75,1.75 0 0,1 -3.5,0zM18,14.25V20.5" />
 </vector>

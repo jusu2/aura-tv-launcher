@@ -70,6 +70,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
                     android:textColor="@color/glass_text_secondary"
+                    android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />
             </LinearLayout>
             <ImageView
@@ -176,6 +177,7 @@
                     android:layout_marginTop="2dp"
                     android:text="@string/follow_theme_hint"
                     android:textColor="@color/glass_text_secondary"
+                    android:fontFamily="@string/font_ui_regular"
                     android:textSize="11sp" />
             </LinearLayout>
             <TextView

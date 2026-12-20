@@ -278,22 +278,87 @@ internal class FocusMotion private constructor(private val root: View, policy: M
     }
 }
 
-/** Shared cached frost for whole panels; controls above use lightweight resource drawables. */
+/** Shared optical-glass primitives: 16 KB procedural micro-grain, Fresnel rim tokens, and adaptive tint blending. */
+internal object OpticalGlass {
+    const val GRAIN_SIZE = 64
+    val FRESNEL_STOPS = floatArrayOf(0f, 0.24f, 0.78f, 1f)
+
+    @Volatile private var cachedGrainShader: BitmapShader? = null
+
+    fun fresnelColors(topAlpha: Int, upperMidAlpha: Int, lowerMidAlpha: Int, bottomAlpha: Int): IntArray = intArrayOf(
+        (topAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF,
+        (upperMidAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF,
+        (lowerMidAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF,
+        (bottomAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF
+    )
+
+    /** Preserves base alpha while infusing a subtle fraction of wallpaper/app ambient color temperature. */
+    fun blendAmbient(baseArgb: Int, accentArgb: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        if (t <= 0f || (accentArgb and 0xFFFFFF) == 0) return baseArgb
+        val a = baseArgb and 0xFF000000.toInt()
+        val br = (baseArgb ushr 16) and 0xFF
+        val bg = (baseArgb ushr 8) and 0xFF
+        val bb = baseArgb and 0xFF
+        val ar = (accentArgb ushr 16) and 0xFF
+        val ag = (accentArgb ushr 8) and 0xFF
+        val ab = accentArgb and 0xFF
+        val r = Math.round(br + (ar - br) * t).coerceIn(0, 255)
+        val g = Math.round(bg + (ag - bg) * t).coerceIn(0, 255)
+        val b = Math.round(bb + (ab - bb) * t).coerceIn(0, 255)
+        return a or (r shl 16) or (g shl 8) or b
+    }
+
+    /** Generates deterministic 64x64 dual-polarity micro-grain pixels (16 KB VRAM) to eliminate 8-bit banding. */
+    fun buildGrainPixels(size: Int = GRAIN_SIZE): IntArray {
+        val out = IntArray(size * size)
+        var s = 0x6A09E667
+        for (i in out.indices) {
+            s = s xor (s shl 13)
+            s = s xor (s ushr 17)
+            s = s xor (s shl 5)
+            val v = s and 0xFF
+            out[i] = when {
+                v < 92 -> ((3 + (v % 6)) shl 24) or 0xFFFFFF // subtle white frost crystal
+                v < 180 -> ((2 + (v % 5)) shl 24)            // subtle dark micro-shadow (keeps blacks deep)
+                else -> 0
+            }
+        }
+        return out
+    }
+
+    /** Immutable 16 KB repeating grain shader (never recycled under RenderThread). */
+    fun grainShader(): BitmapShader {
+        cachedGrainShader?.let { return it }
+        synchronized(this) {
+            cachedGrainShader?.let { return it }
+            val bmp = Bitmap.createBitmap(GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888)
+            bmp.setPixels(buildGrainPixels(GRAIN_SIZE), 0, GRAIN_SIZE, 0, 0, GRAIN_SIZE, GRAIN_SIZE)
+            return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { cachedGrainShader = it }
+        }
+    }
+}
+
+/** Shared optical Liquid Glass surface: frosted wallpaper refraction, adaptive obsidian tint, micro-grain, and Fresnel rim. */
 internal class GlassSurface private constructor(private val owner: View, fullScreen: Boolean) : Drawable() {
     private val res = owner.resources
     private val radius = if (fullScreen) 0f else res.getDimension(R.dimen.glass_panel_radius)
+    private val strokeW = res.getDimension(R.dimen.glass_edge_width)
     private val texturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val tint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val topSheen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val grain = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = OpticalGlass.grainShader() }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = res.getDimension(R.dimen.glass_edge_width)
-        color = if (fullScreen) 0 else owner.context.getColor(R.color.glass_edge)
+        strokeWidth = strokeW
     }
     private val area = RectF()
+    private val rimArea = RectF()
     private val matrix = Matrix()
     private val location = IntArray(2)
-    private val topColor = owner.context.getColor(R.color.glass_panel_top)
-    private val bottomColor = owner.context.getColor(R.color.glass_panel_bottom)
+    private val baseTopColor = owner.context.getColor(R.color.glass_panel_top)
+    private val baseBottomColor = owner.context.getColor(R.color.glass_panel_bottom)
+    private var appliedAccent = Int.MIN_VALUE
     private var texture: Bitmap? = null
     private var shader: BitmapShader? = null
     private var x = Int.MIN_VALUE
@@ -301,12 +366,38 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
 
     override fun onBoundsChange(bounds: Rect) {
         area.set(bounds)
-        tint.shader = LinearGradient(0f, bounds.top.toFloat(), 0f, maxOf(bounds.top + 1, bounds.bottom).toFloat(),
-            topColor, bottomColor, Shader.TileMode.CLAMP)
+        val half = strokeW * 0.5f
+        rimArea.set(area.left + half, area.top + half, area.right - half, area.bottom - half)
+        val top = bounds.top.toFloat()
+        val bottom = maxOf(bounds.top + 1, bounds.bottom).toFloat()
+        val h = bottom - top
+        rebuildTintShader(top, bottom)
+        topSheen.shader = LinearGradient(
+            0f, top, 0f, top + maxOf(1f, h * 0.22f),
+            0x1EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+        )
+        if (radius > 0f) {
+            edge.shader = LinearGradient(
+                0f, rimArea.top, 0f, maxOf(rimArea.top + 1f, rimArea.bottom),
+                OpticalGlass.fresnelColors(0x78, 0x24, 0x10, 0x28),
+                OpticalGlass.FRESNEL_STOPS,
+                Shader.TileMode.CLAMP
+            )
+        }
         x = Int.MIN_VALUE
     }
 
+    private fun rebuildTintShader(top: Float, bottom: Float) {
+        val accent = ambientAccent
+        appliedAccent = accent
+        val topCol = OpticalGlass.blendAmbient(baseTopColor, accent, 0.08f)
+        val botCol = OpticalGlass.blendAmbient(baseBottomColor, accent, 0.04f)
+        tint.shader = LinearGradient(0f, top, 0f, bottom, topCol, botCol, Shader.TileMode.CLAMP)
+    }
+
     override fun draw(canvas: Canvas) {
+        if (area.isEmpty) return
+        if (appliedAccent != ambientAccent) rebuildTintShader(area.top, maxOf(area.top + 1f, area.bottom))
         val current = currentBackdrop()
         if (texture !== current) {
             texture = current
@@ -328,15 +419,27 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
             canvas.drawRoundRect(area, radius, radius, texturePaint)
         }
         canvas.drawRoundRect(area, radius, radius, tint)
-        if (radius > 0f) canvas.drawRoundRect(area, radius, radius, edge)
+        canvas.drawRoundRect(area, radius, radius, topSheen)
+        canvas.drawRoundRect(area, radius, radius, grain)
+        if (radius > 0f) {
+            val rimR = maxOf(0f, radius - strokeW * 0.5f)
+            canvas.drawRoundRect(rimArea, rimR, rimR, edge)
+        }
     }
 
-    override fun setAlpha(alpha: Int) { texturePaint.alpha = alpha; tint.alpha = alpha; edge.alpha = alpha; invalidateSelf() }
-    override fun setColorFilter(filter: ColorFilter?) { texturePaint.colorFilter = filter; tint.colorFilter = filter; edge.colorFilter = filter; invalidateSelf() }
+    override fun setAlpha(alpha: Int) {
+        texturePaint.alpha = alpha; tint.alpha = alpha; topSheen.alpha = alpha
+        grain.alpha = alpha; edge.alpha = alpha; invalidateSelf()
+    }
+    override fun setColorFilter(filter: ColorFilter?) {
+        texturePaint.colorFilter = filter; tint.colorFilter = filter; topSheen.colorFilter = filter
+        grain.colorFilter = filter; edge.colorFilter = filter; invalidateSelf()
+    }
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 
     companion object {
         private var backdrop: Bitmap? = null
+        @Volatile private var ambientAccent = 0
         private val surfaces = WeakHashMap<View, Boolean>()
         private var backdropObserver = WeakReference<Runnable>(null)
 
@@ -349,6 +452,13 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
             backdrop = safe
             for (surface in surfaces.keys) surface?.invalidate()
             backdropObserver.get()?.run()
+        }
+
+        fun updateAccent(accentArgb: Int) {
+            val rgb = accentArgb and 0xFFFFFF
+            if (ambientAccent == rgb) return
+            ambientAccent = rgb
+            for (surface in surfaces.keys) surface?.invalidate()
         }
 
         fun apply(view: View, fullScreen: Boolean) {

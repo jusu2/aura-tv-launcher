@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- wifi_status_warnings: the Wi-Fi pill's icon while offline, red; dark on the focused pill, as pill_icon_online. -->
+<!-- wifi_status_warnings: high-contrast coral offline icon on both resting and focused obsidian glass. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:color="#FF111111" />
-    <item android:color="#FFFF453A" />
+    <item android:state_focused="true" android:color="#FFFF8F8A" />
+    <item android:color="#FFFF5952" />
 </selector>

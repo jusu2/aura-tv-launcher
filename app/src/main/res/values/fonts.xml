@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One cached font family for desktop, settings and dialogs. Locales may supply a complete system family. -->
+<!-- Shared variable-font weight scale (0 extra TTF bytes). Locales without Outfit supply matching system families. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ReferenceType">
+    <string name="font_ui_light" translatable="false">@font/outfit_light</string>
+    <string name="font_ui_regular" translatable="false">@font/outfit_regular</string>
+    <string name="font_ui_medium" translatable="false">@font/outfit_medium</string>
     <string name="font_ui" translatable="false">@font/outfit_semibold</string>
 </resources>

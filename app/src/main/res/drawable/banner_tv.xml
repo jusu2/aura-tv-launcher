@@ -1,11 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Banner for a Live TV app tile (config.xml, app_banners): a magenta field with the Live TV glyph. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:width="320dp" android:height="180dp">
-        <shape android:shape="rectangle">
-            <gradient android:angle="315" android:startColor="#FFE20074" android:endColor="#FF8C0049" />
-        </shape>
-    </item>
-    <item android:width="76dp" android:height="76dp" android:gravity="center"
-        android:drawable="@drawable/ic_livetv" />
-</layer-list>
+<!-- Cinema-grade obsidian-sapphire Live TV tile banner replacing the harsh magenta default. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180"
+    tools:ignore="VectorRaster">
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180">
+                <item android:offset="0.0" android:color="#FF1A2540" />
+                <item android:offset="0.55" android:color="#FF111829" />
+                <item android:offset="1.0" android:color="#FF090D17" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="160"
+                android:centerY="84"
+                android:gradientRadius="128">
+                <item android:offset="0.0" android:color="#405EA8FF" />
+                <item android:offset="0.6" android:color="#1438BDF8" />
+                <item android:offset="1.0" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Frosted glass emblem circle -->
+    <path
+        android:fillColor="#1AFFFFFF"
+        android:strokeColor="#38FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M160,52A38,38 0 1,0 160,128A38,38 0 1,0 160,52Z" />
+    <!-- Scaled Aura Optical Live TV glyph centered at (160, 90) -->
+    <group
+        android:translateX="136"
+        android:translateY="66"
+        android:scaleX="2.0"
+        android:scaleY="2.0">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillAlpha="0.16"
+            android:pathData="M5.5,4.75h13a2.25,2.25 0 0,1 2.25,2.25v8.5a2.25,2.25 0 0,1 -2.25,2.25h-13a2.25,2.25 0 0,1 -2.25,-2.25v-8.5a2.25,2.25 0 0,1 2.25,-2.25z" />
+        <path
+            android:fillColor="@android:color/transparent"
+            android:strokeColor="#FFF5F8FF"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M5.5,4.75h13a2.25,2.25 0 0,1 2.25,2.25v8.5a2.25,2.25 0 0,1 -2.25,2.25h-13a2.25,2.25 0 0,1 -2.25,-2.25v-8.5a2.25,2.25 0 0,1 2.25,-2.25zM8.5,20.5h7" />
+        <path
+            android:fillColor="#FFF5F8FF"
+            android:pathData="M10.25,8.75a0.75,0.75 0 0,1 1.13,-0.65l4.1,2.5a0.75,0.75 0 0,1 0,1.28l-4.1,2.5a0.75,0.75 0 0,1 -1.13,-0.65Z" />
+    </group>
+</vector>

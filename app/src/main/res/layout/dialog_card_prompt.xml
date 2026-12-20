@@ -54,7 +54,7 @@
         android:textColor="@color/glass_text_secondary"
         android:textSize="12sp"
         android:letterSpacing="0.03"
-        android:fontFamily="@string/font_ui" />
+        android:fontFamily="@string/font_ui_regular" />
 
     <LinearLayout
         android:layout_width="match_parent"

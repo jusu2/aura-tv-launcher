@@ -52,6 +52,7 @@
                     android:layout_marginTop="2dp"
                     android:text="@string/drawer_animations_desc"
                     android:textColor="@color/glass_text_secondary"
+                    android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />
             </LinearLayout>
             <com.gathin.tvhome.GlassSwitchView
@@ -82,6 +83,7 @@
                     android:layout_marginTop="2dp"
                     android:text="@string/drawer_advanced_desc"
                     android:textColor="@color/glass_text_secondary"
+                    android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />
             </LinearLayout>
             <com.gathin.tvhome.GlassSwitchView
@@ -119,6 +121,7 @@
                     android:paddingBottom="2dp"
                     android:background="@drawable/drawer_pill_bg"
                     android:textColor="@color/glass_accent"
+                    android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
             <com.gathin.tvhome.InlineStepperTrackView

@@ -32,7 +32,8 @@ class GlassSwitchView @JvmOverloads constructor(
     private val rimOff = context.getColor(R.color.glass_edge)
     private val rimOn = context.getColor(R.color.drawer_switch_on_rim)
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = density }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.9f * density }
+    private val thumbShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2E000000 }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
     private val trackRect = RectF()
     private var checked = false
@@ -72,8 +73,10 @@ class GlassSwitchView @JvmOverloads constructor(
         val pad = 3.2f * density
         val thumbR = maxOf(2f, (h - pad * 2f) * 0.5f)
         val cx = (pad + thumbR) + ((w - pad - thumbR) - (pad + thumbR)) * progress
+        val cy = h * 0.5f
+        if (isEnabled) canvas.drawCircle(cx, cy + 0.9f * density, thumbR + 0.8f * density, thumbShadowPaint)
         thumbPaint.alpha = if (isEnabled) 255 else 150
-        canvas.drawCircle(cx, h * 0.5f, thumbR, thumbPaint)
+        canvas.drawCircle(cx, cy, thumbR, thumbPaint)
     }
 
     override fun onDetachedFromWindow() { animator?.cancel(); animator = null; super.onDetachedFromWindow() }
@@ -88,6 +91,7 @@ class InlineStepperTrackView @JvmOverloads constructor(
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.drawer_track_bg) }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x45DCEBFF }
+    private val thumbShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x36000000 }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
     private val fillStart = context.getColor(R.color.drawer_track_fill_start)
     private val fillEnd = context.getColor(R.color.drawer_track_fill_end)
@@ -131,7 +135,8 @@ class InlineStepperTrackView @JvmOverloads constructor(
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
         val thumbX = left + (right - left) * fraction
         if (thumbX > left) { fillRect.set(left, cy - r, thumbX, cy + r); canvas.drawRoundRect(fillRect, r, r, fillPaint) }
-        if (activeFocus) canvas.drawCircle(thumbX, cy, thumbR + 3.2f * density, haloPaint)
+        if (activeFocus) canvas.drawCircle(thumbX, cy, thumbR + 3.4f * density, haloPaint)
+        canvas.drawCircle(thumbX, cy + 0.7f * density, thumbR + 0.7f * density, thumbShadowPaint)
         canvas.drawCircle(thumbX, cy, thumbR, thumbPaint)
     }
 

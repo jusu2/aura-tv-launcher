@@ -1,7 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aura Optical icon: precision concentric rounded Wi-Fi waves. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="22dp" android:height="22dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M1,9l2,2c4.97,-4.97 13.03,-4.97 18,0l2,-2C16.93,2.93 7.08,2.93 1,9zM9,17l3,3 3,-3c-1.65,-1.66 -4.34,-1.66 -6,0zM5,13l2,2c2.76,-2.76 7.24,-2.76 10,0l2,-2C15.14,9.14 8.87,9.14 5,13z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.62"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M3.58,10.27A11.70,11.70 0 0,1 20.42,10.27" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.86"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M6.34,12.74A8.00,8.00 0 0,1 17.66,12.74" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M9.01,15.31A4.30,4.30 0 0,1 14.99,15.31" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,17.05A1.35,1.35 0 1,0 12,19.75A1.35,1.35 0 1,0 12,17.05Z" />
 </vector>

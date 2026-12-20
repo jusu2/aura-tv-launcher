@@ -27,8 +27,8 @@
         android:layout_marginEnd="12dp"
         android:textColor="@drawable/pill_text"
         android:duplicateParentState="true"
-        android:textSize="15sp"
-        android:fontFamily="@string/font_ui"
+        android:textSize="14sp"
+        android:fontFamily="@string/font_ui_medium"
         android:singleLine="true" />
 
     <View
@@ -45,6 +45,6 @@
         android:textColor="@drawable/pill_text_dim"
         android:duplicateParentState="true"
         android:textSize="11sp"
-        android:fontFamily="@string/font_ui"
+        android:fontFamily="@string/font_ui_regular"
         android:letterSpacing="0.04" />
 </LinearLayout>

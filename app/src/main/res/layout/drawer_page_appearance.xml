@@ -119,6 +119,7 @@
                     android:paddingBottom="2dp"
                     android:background="@drawable/drawer_pill_bg"
                     android:textColor="@color/glass_accent"
+                    android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
             <com.gathin.tvhome.InlineStepperTrackView
@@ -155,6 +156,7 @@
                     android:paddingBottom="2dp"
                     android:background="@drawable/drawer_pill_bg"
                     android:textColor="@color/glass_accent"
+                    android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
             <com.gathin.tvhome.InlineStepperTrackView
@@ -190,6 +192,7 @@
                     android:paddingBottom="2dp"
                     android:background="@drawable/drawer_pill_bg"
                     android:textColor="@color/glass_accent"
+                    android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
             <com.gathin.tvhome.InlineStepperTrackView

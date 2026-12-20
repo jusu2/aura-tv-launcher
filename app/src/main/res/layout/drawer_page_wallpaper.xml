@@ -75,6 +75,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/drawer_wallpaper_preview_hint"
                         android:textColor="@color/glass_text_secondary"
+                        android:fontFamily="@string/font_ui_regular"
                         android:textSize="11sp" />
                 </LinearLayout>
 
@@ -196,6 +197,7 @@
                     android:maxLines="2"
                     android:ellipsize="end"
                     android:textColor="@color/glass_text_secondary"
+                    android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />
             </LinearLayout>
             <ImageView

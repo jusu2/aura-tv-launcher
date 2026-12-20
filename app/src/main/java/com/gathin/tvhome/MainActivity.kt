@@ -1046,7 +1046,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (color != 0) applyDynamicHeaderColor(ColorEngine.tuneAccentForHeader(color), cfg.animations && !cfg.reducedMotion)
     }
 
-    private fun applyDynamicHeaderColor(accent: Int, animate: Boolean) = headerTint.apply(accent, animate && homeResumed)
+    private fun applyDynamicHeaderColor(accent: Int, animate: Boolean) {
+        headerTint.apply(accent, animate && homeResumed)
+        GlassSurface.updateAccent(accent)
+    }
 
     private fun refreshPoetry() {
         PoetryCatalog.nextLine(this) { line ->

@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aura 4K Vector TV Banner (320x180dp): obsidian glass stage, optical halo prism, and bespoke geometric wordmark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180"
+    tools:ignore="VectorRaster">
+    <!-- Deep obsidian midnight canvas -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180">
+                <item android:offset="0.0" android:color="#FF111726" />
+                <item android:offset="0.52" android:color="#FF0A0E18" />
+                <item android:offset="1.0" android:color="#FF070A12" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Twin ambient aurora washes -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="96"
+                android:centerY="84"
+                android:gradientRadius="136">
+                <item android:offset="0.0" android:color="#427DD3FC" />
+                <item android:offset="0.55" android:color="#1638BDF8" />
+                <item android:offset="1.0" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="244"
+                android:centerY="112"
+                android:gradientRadius="128">
+                <item android:offset="0.0" android:color="#2EA78BFA" />
+                <item android:offset="0.6" android:color="#0E8B5CF6" />
+                <item android:offset="1.0" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft glass glow disc behind emblem -->
+    <path android:pathData="M92.5,58A24,24 0 1,0 92.5,106A24,24 0 1,0 92.5,58Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="88"
+                android:centerY="76"
+                android:gradientRadius="26">
+                <item android:offset="0.0" android:color="#3BFFFFFF" />
+                <item android:offset="0.65" android:color="#187DD3FC" />
+                <item android:offset="1.0" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Aura Optical Prism Ring -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round"
+        android:pathData="M92.5,60.5A21.5,21.5 0 1,0 92.5,103.5A21.5,21.5 0 1,0 92.5,60.5Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="70"
+                android:startY="60"
+                android:endX="115"
+                android:endY="104">
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="0.52" android:color="#FF9AD8FF" />
+                <item android:offset="1.0" android:color="#FFB8A6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Upper-left specular arc glint -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#EEFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M78,66.8A21.5,21.5 0 0,1 103.5,63.2" />
+    <!-- Floating glass dock reflection pill below emblem -->
+    <path android:pathData="M72.5,112.5h40a2.25,2.25 0 0,1 0,4.5h-40a2.25,2.25 0 0,1 0,-4.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="70"
+                android:startY="115"
+                android:endX="115"
+                android:endY="115">
+                <item android:offset="0.0" android:color="#40FFFFFF" />
+                <item android:offset="0.5" android:color="#E0F4FAFF" />
+                <item android:offset="1.0" android:color="#40FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bespoke geometric wordmark: A U R A (optically centered with emblem at x=160) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#F5F8FF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M150.5,101L159.5,75L168.5,101M153.7,93H165.3M179.5,75V93A8,8 0 0,0 195.5,93V75M207.5,101V75H216.5A6.5,6.5 0 0,1 216.5,88H207.5M216,88L223.5,101M233.5,101L242.5,75L251.5,101M236.7,93H248.3" />
+    <!-- Delicate optical horizon accent under wordmark -->
+    <path android:pathData="M150.5,113.5h101a1,1 0 0,1 0,2h-101a1,1 0 0,1 0,-2z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="150"
+                android:startY="114"
+                android:endX="252"
+                android:endY="114">
+                <item android:offset="0.0" android:color="#559AD8FF" />
+                <item android:offset="0.55" android:color="#38FFFFFF" />
+                <item android:offset="1.0" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top hairline Fresnel glint -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#28FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M0,0.6H320" />
+</vector>

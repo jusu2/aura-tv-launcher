@@ -48,6 +48,7 @@
                     android:text="@string/launcher_settings"
                     android:textColor="@color/glass_text"
                     android:textSize="22sp"
+                    android:letterSpacing="-0.015"
                     android:fontFamily="@string/font_ui" />
 
                 <TextView
@@ -58,7 +59,7 @@
                     android:text="@string/drawer_subtitle_version"
                     android:textColor="@color/glass_text_secondary"
                     android:textSize="12sp"
-                    android:fontFamily="@string/font_ui" />
+                    android:fontFamily="@string/font_ui_regular" />
             </LinearLayout>
 
             <LinearLayout
@@ -83,7 +84,7 @@
                     android:text="@string/drawer_live_badge"
                     android:textColor="@color/glass_accent"
                     android:textSize="11sp"
-                    android:fontFamily="@string/font_ui" />
+                    android:fontFamily="@string/font_ui_medium" />
             </LinearLayout>
         </LinearLayout>
 
@@ -158,6 +159,7 @@
                                 android:layout_marginTop="1dp"
                                 android:text="@string/drawer_reorder_desc"
                                 android:textColor="@color/glass_text_secondary"
+                                android:fontFamily="@string/font_ui_regular"
                                 android:textSize="12sp" />
                         </LinearLayout>
                         <ImageView
@@ -205,6 +207,7 @@
                                 android:singleLine="true"
                                 android:ellipsize="end"
                                 android:textColor="@color/glass_text_secondary"
+                                android:fontFamily="@string/font_ui_regular"
                                 android:textSize="12sp" />
                         </LinearLayout>
                         <ImageView
@@ -252,6 +255,7 @@
                                 android:singleLine="true"
                                 android:ellipsize="end"
                                 android:textColor="@color/glass_text_secondary"
+                                android:fontFamily="@string/font_ui_regular"
                                 android:textSize="12sp" />
                         </LinearLayout>
                         <ImageView
@@ -299,6 +303,7 @@
                                 android:singleLine="true"
                                 android:ellipsize="end"
                                 android:textColor="@color/glass_text_secondary"
+                                android:fontFamily="@string/font_ui_regular"
                                 android:textSize="12sp" />
                         </LinearLayout>
                         <ImageView
@@ -345,6 +350,7 @@
                                 android:singleLine="true"
                                 android:ellipsize="end"
                                 android:textColor="@color/glass_success"
+                                android:fontFamily="@string/font_ui_regular"
                                 android:textSize="12sp" />
                         </LinearLayout>
                         <ImageView
@@ -397,6 +403,6 @@
             android:text="@string/drawer_footer_hint"
             android:textColor="@color/glass_text_secondary"
             android:textSize="12sp"
-            android:fontFamily="@string/font_ui" />
+            android:fontFamily="@string/font_ui_regular" />
     </LinearLayout>
 </merge>

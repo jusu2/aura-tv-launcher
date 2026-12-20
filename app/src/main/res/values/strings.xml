@@ -216,7 +216,7 @@
 
     <!-- Floating Settings Drawer (Scheme A) -->
     <string name="drawer_live_badge">Live Preview</string>
-    <string name="drawer_subtitle_version">Aura TV · v3.1</string>
+    <string name="drawer_subtitle_version">Aura TV · v4.0</string>
     <string name="drawer_footer_hint">← Live desktop preview · Back to close</string>
     <string name="drawer_stepper_hint">◄ ► Fine-tune live · OK Presets</string>
     <string name="drawer_back">Back</string>

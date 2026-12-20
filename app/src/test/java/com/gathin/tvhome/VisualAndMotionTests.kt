@@ -294,3 +294,43 @@ class TopFadeTest {
         assertEquals(72f, TopFade.height(5000, 72f), 0f)
     }
 }
+
+class OpticalGlassTest {
+    @Test fun blendAmbientPreservesAlphaAndZeroAccentIsNoOp() {
+        val base = 0xCE191D26.toInt()
+        assertEquals(base, OpticalGlass.blendAmbient(base, 0, 0.08f))
+        assertEquals(base, OpticalGlass.blendAmbient(base, 0xFF7DD3FC.toInt(), 0f))
+        val tinted = OpticalGlass.blendAmbient(base, 0xFF7DD3FC.toInt(), 0.10f)
+        assertEquals(0xCE, (tinted ushr 24) and 0xFF)
+        assertTrue(((tinted ushr 16) and 0xFF) > ((base ushr 16) and 0xFF))
+        assertTrue((tinted and 0xFF) > (base and 0xFF))
+    }
+
+    @Test fun fresnelColorsClampAndCarryWhiteRgb() {
+        val colors = OpticalGlass.fresnelColors(0x8E, 0x2A, 0x14, 0x2E)
+        assertEquals(4, colors.size)
+        assertEquals(0x8EFFFFFF.toInt(), colors[0])
+        assertEquals(0x2AFFFFFF, colors[1])
+        assertEquals(0x14FFFFFF, colors[2])
+        assertEquals(0x2EFFFFFF, colors[3])
+    }
+
+    @Test fun proceduralMicroGrainIsDeterministicAndSubtle() {
+        val a = OpticalGlass.buildGrainPixels(64)
+        val b = OpticalGlass.buildGrainPixels(64)
+        assertEquals(64 * 64, a.size)
+        assertArrayEquals(a, b)
+        var maxAlpha = 0
+        var lightCount = 0
+        var darkCount = 0
+        for (px in a) {
+            val alpha = (px ushr 24) and 0xFF
+            if (alpha > maxAlpha) maxAlpha = alpha
+            if (alpha > 0) {
+                if ((px and 0xFFFFFF) == 0xFFFFFF) lightCount++ else darkCount++
+            }
+        }
+        assertTrue("grain alpha must stay feather-light (<12/255)", maxAlpha in 4..10)
+        assertTrue("dual-polarity grain needs both highlight and shadow specks", lightCount > 500 && darkCount > 500)
+    }
+}

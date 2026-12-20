@@ -1,7 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aura Optical icon: sculpted luminous motion sparkle with subtle duotone core. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp" android:height="20dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2.5l2.2,5.3l5.3,2.2l-5.3,2.2L12,17.5l-2.2,-5.3L4.5,10l5.3,-2.2L12,2.5zM18.5,15.5l1.1,2.4l2.4,1.1l-2.4,1.1l-1.1,2.4l-1.1,-2.4l-2.4,-1.1l2.4,-1.1L18.5,15.5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.22"
+        android:pathData="M10.75,3.5Q11.2,9.8 17.5,10.25Q11.2,10.7 10.75,17Q10.3,10.7 4,10.25Q10.3,9.8 10.75,3.5Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10.75,3.5Q11.2,9.8 17.5,10.25Q11.2,10.7 10.75,17Q10.3,10.7 4,10.25Q10.3,9.8 10.75,3.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.88"
+        android:pathData="M18.25,14.5Q18.55,17.2 21.25,17.5Q18.55,17.8 18.25,20.5Q17.95,17.8 15.25,17.5Q17.95,17.2 18.25,14.5Z" />
 </vector>

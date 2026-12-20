@@ -49,7 +49,7 @@
                     android:layout_marginTop="3dp"
                     android:textColor="@color/glass_text_secondary"
                     android:textSize="12sp"
-                    android:fontFamily="@string/font_ui"
+                    android:fontFamily="@string/font_ui_regular"
                     android:singleLine="true" />
             </LinearLayout>
         </LinearLayout>

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aura brand adaptive icon foreground: sculpted optical halo prism above a floating glass dock. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner atmospheric disc -->
+    <path android:pathData="M54,31A19,19 0 1,0 54,69A19,19 0 1,0 54,31Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="50"
+                android:centerY="44"
+                android:gradientRadius="22">
+                <item android:offset="0.0" android:color="#40FFFFFF" />
+                <item android:offset="0.65" android:color="#1A7DD3FC" />
+                <item android:offset="1.0" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Primary sculpted Aura luminous ring (safe zone 21..87) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,32.5A17.5,17.5 0 1,0 54,67.5A17.5,17.5 0 1,0 54,32.5Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="36"
+                android:startY="32"
+                android:endX="72"
+                android:endY="68">
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="0.5" android:color="#FF9AD8FF" />
+                <item android:offset="1.0" android:color="#FFB8A6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp upper-left Fresnel specular glint -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M42.2,37.8A17.5,17.5 0 0,1 62.6,34.8" />
+    <!-- Signature floating liquid-glass dock pill -->
+    <path android:pathData="M37,74h34a2.2,2.2 0 0,1 0,4.4h-34a2.2,2.2 0 0,1 0,-4.4z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="35"
+                android:startY="76"
+                android:endX="73"
+                android:endY="76">
+                <item android:offset="0.0" android:color="#52FFFFFF" />
+                <item android:offset="0.5" android:color="#E6F4FAFF" />
+                <item android:offset="1.0" android:color="#52FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

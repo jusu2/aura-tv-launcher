@@ -449,10 +449,12 @@ open class AppAdapter internal constructor(
         }
         if (h.boundEntry !== e) { setArtworkInterest(h, false); h.boundEntry = e }
         if (e.kind == Entry.EMPTY) {
+            h.tileRim.alpha = 0
             h.card.visibility = View.INVISIBLE; h.card.isFocusable = false; h.card.isClickable = false; h.card.isLongClickable = false
             h.name.visibility = View.INVISIBLE; h.banner.setImageDrawable(null); h.icon.setImageDrawable(null)
             return
         }
+        h.tileRim.alpha = 255
         setArtworkInterest(h, true); loadArtwork(e)
         h.card.visibility = View.VISIBLE; h.card.isFocusable = true; h.card.isClickable = true; h.card.isLongClickable = true
         h.name.text = e.name; h.card.contentDescription = e.name
@@ -608,6 +610,7 @@ open class AppAdapter internal constructor(
         var artworkInterested = false
         val card: View = v.findViewById(R.id.card)
         val cardBackground: Drawable? = card.background
+        internal val tileRim = TileRimDrawable(v.resources.displayMetrics.density, cardCornerRadius)
         val banner: ImageView = v.findViewById(R.id.banner)
         val icon: ImageView = v.findViewById(R.id.icon)
         val label: TextView = v.findViewById(R.id.label)
@@ -617,11 +620,16 @@ open class AppAdapter internal constructor(
         var tileFocusChanged: Runnable? = null
 
         fun setCardCornerRadius(radiusDp: Int) {
-            if (cardCornerRadius != radiusDp) { cardCornerRadius = radiusDp; card.invalidateOutline() }
+            if (cardCornerRadius != radiusDp) {
+                cardCornerRadius = radiusDp
+                tileRim.setCornerRadiusDp(radiusDp)
+                card.invalidateOutline()
+            }
         }
 
         init {
             val density = v.resources.displayMetrics.density
+            card.foreground = tileRim
             card.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) =
                     outline.setRoundRect(0, 0, view.width, view.height, cornerRadius(view.width, density, cardCornerRadius))

@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aura Optical icon: panoramic wallpaper landscape frame with soft duotone peaks. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp" android:height="20dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M19,4H5C3.9,4 3,4.9 3,6v12c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V6C21,4.9 20.1,4 19,4zM19,18H5V6h14V18zM8.5,10.5c0.83,0 1.5,-0.67 1.5,-1.5S9.33,7.5 8.5,7.5S7,8.17 7,9S7.67,10.5 8.5,10.5zM6.5,16.5h11l-3.6,-4.8l-2.6,3.4l-1.9,-2.4L6.5,16.5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.20"
+        android:pathData="M3.5,17.25L8.6,12.2a1.4,1.4 0 0,1 1.98,0.02L12.7,14.4l2.45,-2.55a1.4,1.4 0 0,1 2.02,0.02L20.5,15.4V17.5a2.25,2.25 0 0,1 -2.25,2.25H5.75a2.25,2.25 0 0,1 -2.25,-2.25Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.75,4.25h12.5a2.5,2.5 0 0,1 2.5,2.5v10.5a2.5,2.5 0 0,1 -2.5,2.5h-12.5a2.5,2.5 0 0,1 -2.5,-2.5v-10.5a2.5,2.5 0 0,1 2.5,-2.5z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.65"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4.2,17.3l4.4,-4.4a1.4,1.4 0 0,1 1.98,0.02L12.7,15l2.45,-2.55a1.4,1.4 0 0,1 2.02,0.02L19.9,15.3" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.75,7.75A1.35,1.35 0 1,0 8.75,10.45A1.35,1.35 0 1,0 8.75,7.75Z" />
 </vector>
