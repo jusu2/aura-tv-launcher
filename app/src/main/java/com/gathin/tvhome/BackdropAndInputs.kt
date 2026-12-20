@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -146,7 +147,7 @@ internal class BackdropController(
         if (color == ambientColor && amb.background != null) return
         ambientColor = color
         val glow = (amb.background as? BitmapDrawable) ?: run {
-            val w = 480; val h = 270
+            val w = 240; val h = 135
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -171,7 +172,7 @@ internal class BackdropController(
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
             fillDrawable(bmp).also { amb.background = it }
         }
-        glow.setTint(0xFF000000.toInt() or color)
+        glow.colorFilter = LightingColorFilter(0xFF000000.toInt() or color, 0)
     }
 
     fun showForHero(
@@ -267,7 +268,7 @@ internal class BackdropController(
     private fun stopAmbientAnimation() { ambientAnimator?.cancel(); ambientAnimator = null }
 
     private fun scrimDrawable(): Drawable = cachedScrim ?: run {
-        val w = 480; val h = 270
+        val w = 240; val h = 135
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)

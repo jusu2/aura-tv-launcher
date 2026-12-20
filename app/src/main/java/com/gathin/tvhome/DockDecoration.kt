@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -18,10 +19,11 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * Cached wallpaper frost, liquid specular top rim follower, subtle focus ambient pool, and
- * morphing page indicator pills behind the dock; tile transforms never resize the slab.
+ * Pre-baked frosted wallpaper dock slab, liquid specular top rim follower, single-quad ambient
+ * focus pool, and morphing page indicator pills; eliminates per-frame full-dock shader passes.
  */
 open class DockDecoration constructor(
     private val dockSize: Int,
@@ -75,29 +77,35 @@ open class DockDecoration constructor(
     private val rimLight = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * density; shader = rimLightGradient }
     private val backing = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val frost = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val poolPrevPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-    private val poolCurrPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val slabPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val poolPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val pageDotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val rimLightMatrix = Matrix()
-    private val poolMatrix = Matrix()
     private val shaderMatrix = Matrix()
     private val backdropMatrix = Matrix()
     private val rect = RectF()
+    private val baseRect = RectF()
+    private val poolDst = RectF()
     private val dotRect = RectF()
     private val gridLocation = IntArray(2)
     private val rootLocation = IntArray(2)
 
-    private var poolPrevShader: RadialGradient? = null
-    private var poolCurrShader: RadialGradient? = null
+    private var startPoolRgb = -1
+    private var currentPoolRgb = -1
     private var targetPoolRgb = -1
-    private var poolMix = 1f
+    private var lastFilterRgb = -1
     private val poolAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = Motion.DOCK_POOL_COLOR_MS.toLong(); interpolator = Motion.DECEL_SOFT
-        addUpdateListener { poolMix = it.animatedFraction; host?.invalidate() }
+        addUpdateListener {
+            if (startPoolRgb >= 0 && targetPoolRgb >= 0) {
+                currentPoolRgb = ColorEngine.lerpArgb(0xFF000000.toInt() or startPoolRgb, 0xFF000000.toInt() or targetPoolRgb, it.animatedFraction) and 0xFFFFFF
+                host?.invalidate()
+            }
+        }
         addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(a: Animator) {
-                poolMix = 1f; poolPrevShader = null; poolPrevPaint.shader = null; host?.invalidate()
+                if (targetPoolRgb >= 0) { currentPoolRgb = targetPoolRgb; host?.invalidate() }
             }
         })
     }
@@ -110,10 +118,20 @@ open class DockDecoration constructor(
     private var viewportWidth = 0
     private var viewportHeight = 0
     private var backdropDirty = true
+    private var backdropGeneration = 0
     private var observedParent: View? = null
     private val backdropLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> backdropDirty = true }
-    private var shaderTop = Float.NaN
-    private var shaderBottom = Float.NaN
+
+    // Pre-baked offscreen slab (frosted backdrop + vertical band + crisp edge) & 32 KB radial glow blob.
+    private var slabCache: Bitmap? = null
+    private var slabW = 0
+    private var slabH = 0
+    private var slabRadius = -1f
+    private var slabAlpha = -1
+    private var slabBackdropGen = -1
+    private var slabBaseLeft = Int.MIN_VALUE
+    private var slabBaseTop = Int.MIN_VALUE
+    private var poolBlob: Bitmap? = null
 
     init { setOpacity(opacity) }
 
@@ -150,21 +168,14 @@ open class DockDecoration constructor(
             lightSpring.animateToFinalPosition(centerX)
         }
         val nextRgb = if (accentArgb == 0) 0xE8F0FF else ColorEngine.liftTowardsWhite(accentArgb, 0.25f) and 0xFFFFFF
-        if (nextRgb != targetPoolRgb || poolCurrShader == null) {
-            targetPoolRgb = nextRgb
+        if (nextRgb != targetPoolRgb || currentPoolRgb < 0) {
             if (poolAnimator.isRunning) poolAnimator.cancel()
-            val nextShader = RadialGradient(
-                0f, 0f, 1f, intArrayOf((0x4A shl 24) or nextRgb, (0x1A shl 24) or nextRgb, nextRgb),
-                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
-            )
-            if (animate && poolCurrShader != null) {
-                poolPrevShader = poolCurrShader; poolPrevPaint.shader = poolPrevShader
-                poolCurrShader = nextShader; poolCurrPaint.shader = nextShader
-                poolMix = 0f; poolAnimator.start()
+            targetPoolRgb = nextRgb
+            if (animate && currentPoolRgb >= 0) {
+                startPoolRgb = currentPoolRgb
+                poolAnimator.start()
             } else {
-                poolPrevShader = null; poolPrevPaint.shader = null
-                poolCurrShader = nextShader; poolCurrPaint.shader = nextShader
-                poolMix = 1f
+                startPoolRgb = nextRgb; currentPoolRgb = nextRgb
             }
         }
         host?.invalidate()
@@ -183,7 +194,7 @@ open class DockDecoration constructor(
     private fun settleLightAndPool() {
         lightSpring.cancel()
         if (poolAnimator.isRunning) poolAnimator.cancel()
-        poolPrevShader = null; poolPrevPaint.shader = null; poolMix = 1f
+        if (targetPoolRgb >= 0) currentPoolRgb = targetPoolRgb
     }
 
     fun settle() {
@@ -196,6 +207,14 @@ open class DockDecoration constructor(
         backdropShader = if (lightGlass && bitmap != null) BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) else null
         backdropWidth = bitmap?.width ?: 0; backdropHeight = bitmap?.height ?: 0
         frost.shader = backdropShader; backdropX = Int.MIN_VALUE; backdropDirty = true
+        backdropGeneration++
+    }
+
+    fun releaseGpuCaches() {
+        slabCache?.takeUnless { it.isRecycled }?.recycle()
+        slabCache = null; slabW = 0; slabH = 0; slabBackdropGen = -1
+        poolBlob?.takeUnless { it.isRecycled }?.recycle()
+        poolBlob = null
     }
 
     override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
@@ -225,30 +244,81 @@ open class DockDecoration constructor(
             rect.inset(if (singleRow) -sidePad else -side, -pad); radius = 26 * density
         }
         if (singleRow) { rect.left = maxOf(rect.left, density); rect.right = minOf(rect.right, parent.width - density) }
+        rect.bottom += namesRoom
+        baseRect.set(maxOf(density, rect.left), rect.top, minOf(parent.width - density, rect.right), rect.bottom)
+
         val breathe = 1.5f * density * expansion.coerceIn(0f, 1.12f)
         rect.inset(-breathe, 0f)
         rect.left = maxOf(density, rect.left); rect.right = minOf(parent.width - density, rect.right)
-        rect.bottom += namesRoom
 
         if (drawBand) {
-            if (rect.top != shaderTop || rect.bottom != shaderBottom) {
-                shaderMatrix.setScale(1f, rect.height()); shaderMatrix.postTranslate(0f, rect.top)
-                bandGradient.setLocalMatrix(shaderMatrix); edgeGradient.setLocalMatrix(shaderMatrix)
-                shaderTop = rect.top; shaderBottom = rect.bottom
-            }
-            if (backdropShader != null) drawFrostedBackdrop(c, parent, radius)
-            else if (lightGlass) c.drawRoundRect(rect, radius, radius, backing)
-            c.drawRoundRect(rect, radius, radius, band)
+            val slab = ensureSlabCache(parent, radius)
+            if (slab != null) c.drawBitmap(slab, null, rect, slabPaint)
 
             val lightFactor = expansion.coerceIn(0f, 1f)
             if (!lightX.isNaN() && lightFactor > 0.01f) {
                 val cx = clampLightX(lightX, rect.left, rect.right, radius * 0.6f)
                 drawAmbientPool(c, cardWidth, radius, cx, lightFactor)
-                c.drawRoundRect(rect, radius, radius, edge)
                 drawSpecularRim(c, cardWidth, radius, cx, lightFactor)
-            } else c.drawRoundRect(rect, radius, radius, edge)
+            }
         }
         if (drawDots) drawPageDots(c, parent)
+    }
+
+    private fun ensureSlabCache(parent: RecyclerView, radius: Float): Bitmap? {
+        if (backdropShader != null) syncBackdropMatrix(parent)
+        val w = baseRect.width().roundToInt()
+        val h = baseRect.height().roundToInt()
+        if (w <= 2 || h <= 2) return null
+        val bl = baseRect.left.roundToInt(); val bt = baseRect.top.roundToInt()
+        val existing = slabCache
+        if (existing != null && !existing.isRecycled && slabW == w && slabH == h && abs(slabRadius - radius) < 0.25f
+            && slabAlpha == band.alpha && slabBackdropGen == backdropGeneration
+            && (backdropShader == null || (slabBaseLeft == bl && slabBaseTop == bt))
+        ) {
+            return existing
+        }
+        slabCache?.takeUnless { it.isRecycled }?.recycle()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val local = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        shaderMatrix.setScale(1f, local.height())
+        bandGradient.setLocalMatrix(shaderMatrix)
+        edgeGradient.setLocalMatrix(shaderMatrix)
+
+        if (backdropShader != null) {
+            canvas.save()
+            canvas.translate(-baseRect.left, -baseRect.top)
+            canvas.drawRoundRect(baseRect, radius, radius, frost)
+            canvas.restore()
+        } else if (lightGlass) {
+            canvas.drawRoundRect(local, radius, radius, backing)
+        }
+        canvas.drawRoundRect(local, radius, radius, band)
+        val halfStroke = edge.strokeWidth * 0.5f
+        local.inset(halfStroke, halfStroke)
+        canvas.drawRoundRect(local, maxOf(0f, radius - halfStroke), maxOf(0f, radius - halfStroke), edge)
+
+        slabCache = bmp; slabW = w; slabH = h; slabRadius = radius
+        slabAlpha = band.alpha; slabBackdropGen = backdropGeneration
+        slabBaseLeft = bl; slabBaseTop = bt
+        return bmp
+    }
+
+    private fun ensurePoolBlob(): Bitmap {
+        poolBlob?.takeUnless { it.isRecycled }?.let { return it }
+        val w = 128; val h = 64
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val m = Matrix().apply { setScale(w * 0.5f, h * 0.5f); postTranslate(w * 0.5f, h * 0.5f) }
+        val shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(0x4AFFFFFF, 0x1AFFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+        ).apply { setLocalMatrix(m) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { this.shader = shader }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        return bmp.also { poolBlob = it }
     }
 
     private fun computeDockRect(parent: RecyclerView): Int {
@@ -281,46 +351,50 @@ open class DockDecoration constructor(
         return if (any) cardWidth else 0
     }
 
-    private fun drawFrostedBackdrop(c: Canvas, parent: RecyclerView, radius: Float) {
+    private fun syncBackdropMatrix(parent: RecyclerView) {
         if (observedParent !== parent) {
             observedParent?.removeOnLayoutChangeListener(backdropLayout)
             observedParent = parent; parent.addOnLayoutChangeListener(backdropLayout); backdropDirty = true
         }
-        if (backdropDirty) {
-            parent.getLocationInWindow(gridLocation)
-            val window = parent.rootView.also { it.getLocationInWindow(rootLocation) }
-            val x = rootLocation[0] - gridLocation[0]; val y = rootLocation[1] - gridLocation[1]
-            val w = window.width; val h = window.height
-            if (w > 0 && h > 0) {
-                if (x != backdropX || y != backdropY || w != viewportWidth || h != viewportHeight) {
-                    backdropX = x; backdropY = y; viewportWidth = w; viewportHeight = h
-                    backdropMatrix.setScale(w / backdropWidth.toFloat(), h / backdropHeight.toFloat())
-                    backdropMatrix.postTranslate(x.toFloat(), y.toFloat())
-                    backdropShader?.setLocalMatrix(backdropMatrix)
-                }
-                backdropDirty = false
+        if (!backdropDirty) return
+        parent.getLocationInWindow(gridLocation)
+        val window = parent.rootView.also { it.getLocationInWindow(rootLocation) }
+        val x = rootLocation[0] - gridLocation[0]; val y = rootLocation[1] - gridLocation[1]
+        val w = window.width; val h = window.height
+        if (w > 0 && h > 0) {
+            if (x != backdropX || y != backdropY || w != viewportWidth || h != viewportHeight) {
+                backdropX = x; backdropY = y; viewportWidth = w; viewportHeight = h
+                backdropMatrix.setScale(w / backdropWidth.toFloat(), h / backdropHeight.toFloat())
+                backdropMatrix.postTranslate(x.toFloat(), y.toFloat())
+                backdropShader?.setLocalMatrix(backdropMatrix)
+                backdropGeneration++
             }
+            backdropDirty = false
         }
-        c.drawRoundRect(rect, radius, radius, frost)
     }
 
     private fun drawAmbientPool(c: Canvas, cardWidth: Int, radius: Float, cx: Float, lightFactor: Float) {
-        if (poolCurrShader == null && poolPrevShader == null) return
+        if (currentPoolRgb < 0) return
         val poolCy = rect.bottom - maxOf(4f * density, namesRoom * 0.45f)
         val poolRx = maxOf(cardWidth * 0.62f, 88f * density)
         val poolRy = maxOf(rect.height() * 0.56f, 54f * density)
-        poolMatrix.setScale(poolRx, poolRy); poolMatrix.postTranslate(cx, poolCy)
-        val baseAlpha = Math.round(band.alpha * lightFactor)
+        val alpha = Math.round(band.alpha * lightFactor)
+        if (alpha <= 0) return
+        if (lastFilterRgb != currentPoolRgb) {
+            lastFilterRgb = currentPoolRgb
+            poolPaint.colorFilter = LightingColorFilter(0xFF000000.toInt() or currentPoolRgb, 0)
+        }
+        poolPaint.alpha = alpha
+        val blob = ensurePoolBlob()
+        poolDst.set(cx - poolRx, poolCy - poolRy, cx + poolRx, poolCy + poolRy)
         c.save()
-        c.clipRect(maxOf(rect.left, cx - poolRx), maxOf(rect.top, poolCy - poolRy), minOf(rect.right, cx + poolRx), rect.bottom)
-        poolPrevShader?.takeIf { poolMix < 1f }?.let {
-            it.setLocalMatrix(poolMatrix); poolPrevPaint.alpha = Math.round(baseAlpha * (1f - poolMix))
-            c.drawRoundRect(rect, radius, radius, poolPrevPaint)
-        }
-        poolCurrShader?.let {
-            it.setLocalMatrix(poolMatrix); poolCurrPaint.alpha = Math.round(baseAlpha * poolMix)
-            c.drawRoundRect(rect, radius, radius, poolCurrPaint)
-        }
+        c.clipRect(
+            maxOf(rect.left + radius * 0.25f, poolDst.left),
+            maxOf(rect.top, poolDst.top),
+            minOf(rect.right - radius * 0.25f, poolDst.right),
+            rect.bottom
+        )
+        c.drawBitmap(blob, null, poolDst, poolPaint)
         c.restore()
     }
 

@@ -668,8 +668,9 @@ open class AppAdapter internal constructor(
                     }
                     else -> {
                         val dur = (if (focused) Motion.TILE_FOCUS_IN_MS else Motion.TILE_FOCUS_OUT_MS).toLong()
-                        view.animate().scaleX(s).scaleY(s).translationY(0f).translationZ(if (focused) 8f * density else 0f)
-                            .setDuration(dur).setInterpolator(Motion.DECEL_STRONG).withLayer().start()
+                        view.translationZ = if (focused) 8f * density else 0f
+                        view.animate().scaleX(s).scaleY(s).translationY(0f)
+                            .setDuration(dur).setInterpolator(Motion.DECEL_STRONG).start()
                         name.animate().alpha(if (focused) 1f else restNameAlpha).translationY(0f).setDuration(dur).start()
                     }
                 }

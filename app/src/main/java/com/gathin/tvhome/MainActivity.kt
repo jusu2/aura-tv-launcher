@@ -115,7 +115,14 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     private val showIdleClock = Runnable { startActivity(Intent(this, ClockActivity::class.java)) }
     private val refreshNetwork = Runnable { updateWifiLabel() }
-    private val releaseHiddenVideo = Runnable { if (stopped && !isDestroyed) wallpaperPlayer.releaseHiddenVideo() }
+    private val releaseHiddenVideo = Runnable {
+        if (stopped && !isDestroyed) {
+            wallpaperPlayer.releaseHiddenVideo()
+            dockDecoration?.releaseGpuCaches()
+            glass.releaseCache()
+            backdropController.clearHeroArtCache()
+        }
+    }
     private val liveSettingsListener = SettingsLiveBridge.Listener { onLiveSettingsChanged() }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -764,7 +771,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         tileLoads.cancel(); tileLoader.cancelPending(); adapter.clear()
         grid.adapter = null; grid.recycledViewPool.clear()
         AppCustomizationManager.getInstance(this).clearImageCache()
-        backdropController.clearHeroArtCache(); wallpaperPlayer.releaseForMemoryPressure()
+        backdropController.clearHeroArtCache(); dockDecoration?.releaseGpuCaches(); glass.releaseCache()
+        wallpaperPlayer.releaseForMemoryPressure()
         tileRefresh.invalidate()
     }
 
@@ -798,7 +806,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         SettingsLiveBridge.unregister(liveSettingsListener)
         super.onDestroy()
         runCatching { unregisterReceiver(packageReceiver) }
-        wallpaperPlayer.close(); focusHighlight.close(); tileLoads.cancel()
+        wallpaperPlayer.close(); focusHighlight.close(); dockDecoration?.releaseGpuCaches(); glass.releaseCache(); tileLoads.cancel()
         tileLoader.shutdownNow(); networkLoader.shutdownNow(); inputController.close()
         adapter.close(); backdropController.onDestroy(); statsMonitor.stop()
         headerTint.finishAnimation(); handler.removeCallbacksAndMessages(null)

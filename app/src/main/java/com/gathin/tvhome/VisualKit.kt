@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -39,7 +40,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-/** Luminous focus highlight frame with outer glow and single-shot diagonal sheen (0% idle GPU). */
+/** Luminous focus highlight frame with half-res pre-baked outer glow and zero FBO thrashing. */
 open class GlassView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : View(context, attrs) {
@@ -47,7 +48,7 @@ open class GlassView @JvmOverloads constructor(
     private val inset = INSET_DP * density
     private val ringStep = inset / GLOW_RINGS
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * density }
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ringStep + 0.5f }
+    private val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val sheenGradient = LinearGradient(
         -0.35f, -0.35f, 0.35f, 0.35f,
         intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
@@ -57,6 +58,7 @@ open class GlassView @JvmOverloads constructor(
     }
     private val sheenMatrix = Matrix()
     private val rect = RectF()
+    private val fullBounds = RectF()
     private var radius = 12f * density
     private var glowRgb = 0xFFFFFF
     private var glowAlpha = 0x30
@@ -64,26 +66,34 @@ open class GlassView @JvmOverloads constructor(
     private var targetAlpha = 0x30
     private var accentAnimator: ValueAnimator? = null
     private var sheenProgress = -1f
-    private var preferHardwareLayer = false
     private var shaderHeight = -1
     private var shaderColor = 0
+    private var glowFilterRgb = -1
+    private var glowBitmap: Bitmap? = null
+    private var glowCacheW = 0
+    private var glowCacheH = 0
+    private var glowCacheRadius = -1f
 
     private val sheenAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = Motion.SHEEN_SWEEP_MS.toLong(); interpolator = Motion.DECEL_SOFT
         addUpdateListener { sheenProgress = it.animatedFraction; invalidate() }
         addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(a: Animator) {
-                if (sheenProgress >= 0f) { sheenProgress = -1f; syncLayerType(); invalidate() }
+                if (sheenProgress >= 0f) { sheenProgress = -1f; invalidate() }
             }
         })
     }
 
-    fun setHardwareLayer(enabled: Boolean) { preferHardwareLayer = enabled; syncLayerType() }
+    override fun hasOverlappingRendering(): Boolean = false
 
-    private fun syncLayerType() {
-        val animating = sheenProgress >= 0f || accentAnimator?.isRunning == true
-        val desired = if (!animating && preferHardwareLayer) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE
-        if (layerType != desired) setLayerType(desired, null)
+    fun setHardwareLayer(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
+        // Pre-baked glow bitmap + single-quad draw avoids FBO alloc/destroy stalls on Mali-G31.
+        if (layerType != LAYER_TYPE_NONE) setLayerType(LAYER_TYPE_NONE, null)
+    }
+
+    fun releaseCache() {
+        glowBitmap?.takeUnless { it.isRecycled }?.recycle()
+        glowBitmap = null; glowCacheW = 0; glowCacheH = 0; glowCacheRadius = -1f
     }
 
     fun setAccent(argb: Int, animate: Boolean = false) {
@@ -93,7 +103,7 @@ open class GlassView @JvmOverloads constructor(
         targetRgb = nextRgb; targetAlpha = nextAlpha
         accentAnimator?.cancel(); accentAnimator = null
         if (!animate || !isAttachedToWindow || visibility != VISIBLE) {
-            glowRgb = nextRgb; glowAlpha = nextAlpha; syncLayerType(); invalidate(); return
+            glowRgb = nextRgb; glowAlpha = nextAlpha; invalidate(); return
         }
         val startColor = (glowAlpha shl 24) or glowRgb
         val endColor = (nextAlpha shl 24) or nextRgb
@@ -106,47 +116,78 @@ open class GlassView @JvmOverloads constructor(
         }
         anim.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(a: Animator) {
-                if (accentAnimator === anim) { accentAnimator = null; syncLayerType(); invalidate() }
+                if (accentAnimator === anim) { accentAnimator = null; invalidate() }
             }
         })
-        accentAnimator = anim; anim.start(); syncLayerType()
+        accentAnimator = anim; anim.start()
     }
 
     fun triggerSheen(animate: Boolean) {
         cancelSheen()
         if (!animate || !isAttachedToWindow || visibility != VISIBLE) return
-        sheenProgress = 0f; sheenAnimator.start(); syncLayerType()
+        sheenProgress = 0f; sheenAnimator.start()
     }
 
     fun cancelSheen() {
         if (sheenAnimator.isRunning) sheenAnimator.cancel()
-        if (sheenProgress >= 0f) { sheenProgress = -1f; syncLayerType(); invalidate() }
+        if (sheenProgress >= 0f) { sheenProgress = -1f; invalidate() }
     }
 
     fun settleAccent() {
-        cancelSheen(); accentAnimator?.cancel(); accentAnimator = null; syncLayerType()
+        cancelSheen(); accentAnimator?.cancel(); accentAnimator = null
         if (glowRgb != targetRgb || glowAlpha != targetAlpha) {
             glowRgb = targetRgb; glowAlpha = targetAlpha; invalidate()
         }
     }
 
-    override fun onDetachedFromWindow() { settleAccent(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { settleAccent(); releaseCache(); super.onDetachedFromWindow() }
     fun setRadius(px: Float) { if (abs(radius - px) >= 0.1f) { radius = px; invalidate() } }
 
-    override fun onDraw(canvas: Canvas) {
-        rect.set(inset, inset, width - inset, height - inset)
-        val halfAlpha = glowAlpha shr 1
+    private fun ensureGlowBitmap(w: Int, h: Int): Bitmap? {
+        if (w <= 0 || h <= 0) return null
+        val existing = glowBitmap
+        if (existing != null && !existing.isRecycled && glowCacheW == w && glowCacheH == h && abs(glowCacheRadius - radius) < 0.1f) {
+            return existing
+        }
+        releaseCache()
+        val bw = maxOf(2, (w * 0.5f).toInt())
+        val bh = maxOf(2, (h * 0.5f).toInt())
+        val scale = bw.toFloat() / w.toFloat()
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(scale, scale)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = ringStep + 0.5f
+        }
+        val left = inset; val top = inset; val right = w - inset; val bottom = h - inset
         for (i in 0 until GLOW_RINGS) {
             val o = ringStep * (i + 0.5f)
             val t = 1f - i.toFloat() / GLOW_RINGS
-            glow.color = (Math.round(halfAlpha * t) shl 24) or glowRgb
-            canvas.drawRoundRect(rect.left - o, rect.top - o, rect.right + o, rect.bottom + o, radius + o, radius + o, glow)
+            p.color = (Math.round(128f * t) shl 24) or 0xFFFFFF
+            c.drawRoundRect(left - o, top - o, right + o, bottom + o, radius + o, radius + o, p)
+        }
+        glowBitmap = bmp; glowCacheW = w; glowCacheH = h; glowCacheRadius = radius
+        return bmp
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width; val h = height
+        if (w <= 0 || h <= 0) return
+        rect.set(inset, inset, w - inset, h - inset)
+        ensureGlowBitmap(w, h)?.let { bmp ->
+            if (glowFilterRgb != glowRgb) {
+                glowFilterRgb = glowRgb
+                glowPaint.colorFilter = if (glowRgb == 0xFFFFFF) null else LightingColorFilter(0xFF000000.toInt() or glowRgb, 0)
+            }
+            glowPaint.alpha = glowAlpha
+            fullBounds.set(0f, 0f, w.toFloat(), h.toFloat())
+            canvas.drawBitmap(bmp, null, fullBounds, glowPaint)
         }
         val topColor = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() or glowRgb
         if (accentAnimator?.isRunning == true) {
             rim.shader = null; rim.color = topColor; shaderColor = 0
-        } else if (shaderHeight != height || shaderColor != topColor) {
-            shaderHeight = height; shaderColor = topColor
+        } else if (shaderHeight != h || shaderColor != topColor) {
+            shaderHeight = h; shaderColor = topColor
             rim.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, topColor, (topColor and 0x00FFFFFF) or 0x99000000.toInt(), Shader.TileMode.CLAMP)
         }
         canvas.drawRoundRect(rect, radius, radius, rim)
@@ -220,7 +261,7 @@ open class SkyView @JvmOverloads constructor(
         invalidate()
     }
 
-    companion object { private const val TEX_W = 480; private const val TEX_H = 270 }
+    companion object { private const val TEX_W = 240; private const val TEX_H = 135 }
 }
 
 /** Focus destination in viewport and content coordinates; independent of animation progress. */
@@ -313,8 +354,8 @@ class TileMotion(
     }
 
     private fun syncLayerType() {
-        val desired = if (!tiltSpringX.isRunning && !tiltSpringY.isRunning && spring.isRunning) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
-        if (card.layerType != desired) card.setLayerType(desired, null)
+        // Direct RenderNode 2D transforms avoid 5x per-keypress FBO alloc/destroy stalls on Mali-G31.
+        if (card.layerType != View.LAYER_TYPE_NONE) card.setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
     private fun apply(value: Float) {
@@ -322,7 +363,8 @@ class TileMotion(
         val scale = 1f + scaleDelta * value
         card.scaleX = scale; card.scaleY = scale
         card.translationY = -lift * value
-        card.translationZ = elevation * maxOf(0f, value)
+        val targetZ = if (value >= 0.7f) elevation else 0f
+        if (card.translationZ != targetZ) card.translationZ = targetZ
     }
 
     private fun applyTilt() {
