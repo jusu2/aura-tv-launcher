@@ -114,7 +114,7 @@ class LauncherSettingsActivity : Activity() {
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
 
         choices = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
-        initialConfig = Config.cached(this)!!
+        initialConfig = Config.cached(this) ?: Config.fastForColdStart(this)
         applyConfigFields(initialConfig)
         reducedMotion = initialConfig.reducedMotion
         rtlMenuBar = resources.getBoolean(R.bool.rtl_menu_bar)
@@ -409,6 +409,8 @@ class LauncherSettingsActivity : Activity() {
             if (next != current) {
                 row.playSoundEffect(if (increase) SoundEffectConstants.NAVIGATION_RIGHT else SoundEffectConstants.NAVIGATION_LEFT)
                 setter(next)
+            } else if (animations && !reducedMotion) {
+                Motion.edgeBump(row, if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, 0, reducedMotion)
             }
             true
         }
@@ -456,6 +458,7 @@ class LauncherSettingsActivity : Activity() {
 
     override fun onStop() {
         GlassSurface.setBackdropObserver(null)
+        wallpaperPreviewImage?.setImageDrawable(null)
         SettingsLiveBridge.setOverlayOpen(false)
         super.onStop()
     }
@@ -859,6 +862,7 @@ class LauncherSettingsActivity : Activity() {
 
     override fun onDestroy() {
         GlassSurface.setBackdropObserver(null)
+        wallpaperPreviewImage?.setImageDrawable(null)
         SettingsLiveBridge.setOverlayOpen(false)
         providerDiscoveryGeneration++
         ioLane.shutdownNow()

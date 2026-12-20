@@ -38,6 +38,8 @@ internal data class SettingsDiff(
                 || prev.wallpaperDim != next.wallpaperDim
                 || prev.wallpaperOrder != next.wallpaperOrder
                 || prev.wallpaperCaptions != next.wallpaperCaptions
+                || prev.wallpaper != next.wallpaper
+                || prev.wallpapers != next.wallpapers
             val dockOpacityChanged = prev.dockOpacity != next.dockOpacity
             val radiusChanged = prev.cardCornerRadius != next.cardCornerRadius
             return if (!wallpaperChanged && !dockOpacityChanged && !radiusChanged) {

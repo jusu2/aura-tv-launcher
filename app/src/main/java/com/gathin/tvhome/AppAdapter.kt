@@ -197,6 +197,17 @@ open class AppAdapter internal constructor(
         }
     }
 
+    /** Tactile rubber-band rebound when a D-pad key hits a dead-end boundary of the grid. */
+    fun bumpTile(position: Int, dirX: Int, dirY: Int) {
+        if (!animations || reducedMotion || (dirX == 0 && dirY == 0)) return
+        val holder = attachedGrid?.findViewHolderForAdapterPosition(position) as? Holder ?: return
+        if (holder.springMotionEnabled && holder.tileMotion != null) {
+            holder.tileMotion?.bump(dirX, dirY, true)
+        } else {
+            Motion.edgeBump(holder.card, dirX, dirY, false)
+        }
+    }
+
     fun focusLift(position: Int): Float =
         if (isDockStyled(position) && advancedEffects && !reducedMotion) TileMotion.DOCK_LIFT_DP * ctx.resources.displayMetrics.density else 0f
 
@@ -372,10 +383,20 @@ open class AppAdapter internal constructor(
             row.findViewById<View>(R.id.btnLibrary).apply {
                 setOnClickListener { listener.onLibraryRequested() }
                 setOnFocusChangeListener { _, f -> if (f) listener.onLibraryFocused() }
-                setOnKeyListener { _, key, ev ->
+                setOnKeyListener { v, key, ev ->
                     if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                    if (key == KeyEvent.KEYCODE_DPAD_UP) listener.onLibraryUp()
-                    key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (key == KeyEvent.KEYCODE_DPAD_UP) { listener.onLibraryUp(); return@setOnKeyListener true }
+                    val dx = when (key) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                        else -> 0
+                    }
+                    val dy = if (key == KeyEvent.KEYCODE_DPAD_DOWN) 1 else 0
+                    if (dx != 0 || dy != 0) {
+                        if (animations) Motion.edgeBump(v, dx, dy, reducedMotion)
+                        return@setOnKeyListener true
+                    }
+                    false
                 }
             }
             return object : RecyclerView.ViewHolder(row) {}
@@ -537,7 +558,7 @@ open class AppAdapter internal constructor(
         super.onViewRecycled(holder)
     }
 
-    private fun launch(e: Entry) {
+    private fun launch(e: Entry, anchor: View?) {
         if (SystemClock.uptimeMillis() - lastModalDismissTime < 450) return
         if (e.kind == Entry.HOME_SETTINGS) {
             ctx.startActivity(Intent(ctx, HomeSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return
@@ -550,7 +571,7 @@ open class AppAdapter internal constructor(
             if (ctx.packageManager.resolveActivity(byAction, 0) != null) i = byAction
         }
         try {
-            ctx.startActivity(i, LaunchMotion.options(ctx, animations, reducedMotion))
+            ctx.startActivity(i, LaunchMotion.options(anchor, ctx, animations, reducedMotion))
             if (cinematic) LastOpened.record(ctx, e.pkg)
         } catch (_: Exception) {
             Toast.makeText(ctx, ctx.getString(R.string.cant_open, e.label), Toast.LENGTH_SHORT).show()
@@ -636,7 +657,7 @@ open class AppAdapter internal constructor(
             }
             card.clipToOutline = true
             if (advancedEffects) card.cameraDistance = 8000f * density
-            card.setOnClickListener { boundEntry?.takeIf { it.kind != Entry.EMPTY }?.let(owner::launch) }
+            card.setOnClickListener { v -> boundEntry?.takeIf { it.kind != Entry.EMPTY }?.let { owner.launch(it, v) } }
             card.setOnLongClickListener { view ->
                 val e = boundEntry?.takeIf { it.kind != Entry.EMPTY } ?: return@setOnLongClickListener false
                 owner.onHolderLongClick(this, view); true

@@ -26,6 +26,7 @@ import android.widget.AbsListView
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
@@ -51,6 +52,22 @@ internal object Motion {
     const val DOCK_PAGE_DAMPING = 0.86f
     const val TILE_TILT_STIFFNESS = 260f
     const val TILE_TILT_DAMPING = 0.72f
+    const val EDGE_BUMP_STIFFNESS = 680f
+    const val EDGE_BUMP_DAMPING = 0.58f
+    const val EDGE_BUMP_DP = 3.6f
+    const val EDGE_BUMP_VELOCITY_DP = 140f
+    const val DRAWER_SPRING_STIFFNESS = 520f
+    const val DRAWER_SPRING_DAMPING = 0.90f
+    const val PAGE_SPRING_STIFFNESS = 480f
+    const val PAGE_SPRING_DAMPING = 0.88f
+    const val SWITCH_SPRING_STIFFNESS = 640f
+    const val SWITCH_SPRING_DAMPING = 0.72f
+    const val STEPPER_SPRING_STIFFNESS = 580f
+    const val STEPPER_SPRING_DAMPING = 0.82f
+    const val DEPTH_PUSHBACK_STIFFNESS = 520f
+    const val DEPTH_PUSHBACK_DAMPING = 0.94f
+    const val DEPTH_PUSHBACK_SCALE = 0.968f
+    const val DEPTH_PUSHBACK_SHIFT_DP = 12f
     const val ROW_MS = 320
     const val FOCUS_FADE_IN_MS = 180
     const val FOCUS_FADE_OUT_MS = 160
@@ -107,6 +124,54 @@ internal object Motion {
     fun configureTileTilt(s: SpringAnimation) = spring(s, 0f, 260f, 0.72f, 0.01f)
     fun configureTileFocus(s: SpringAnimation, bounce: Boolean) =
         spring(s, 0f, FOCUS_STIFFNESS, if (bounce) FOCUS_DAMPING else 1f, 0.002f)
+    fun configureEdgeBump(s: SpringAnimation) =
+        spring(s, 0f, EDGE_BUMP_STIFFNESS, EDGE_BUMP_DAMPING, 0.25f)
+    fun configureSwitch(s: SpringAnimation) =
+        spring(s, 0f, SWITCH_SPRING_STIFFNESS, SWITCH_SPRING_DAMPING, 0.004f)
+    fun configureStepper(s: SpringAnimation) =
+        spring(s, 0f, STEPPER_SPRING_STIFFNESS, STEPPER_SPRING_DAMPING, 0.002f)
+    fun configureDepthPushback(s: SpringAnimation) =
+        spring(s, 0f, DEPTH_PUSHBACK_STIFFNESS, DEPTH_PUSHBACK_DAMPING, 0.002f)
+
+    fun edgeBumpOffsetPx(dir: Int, density: Float): Float = when {
+        dir > 0 -> EDGE_BUMP_DP * density
+        dir < 0 -> -EDGE_BUMP_DP * density
+        else -> 0f
+    }
+
+    fun depthScale(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1.15f)
+        return 1f - (1f - DEPTH_PUSHBACK_SCALE) * p
+    }
+
+    fun depthShiftPx(progress: Float, density: Float, rtl: Boolean): Float {
+        val p = progress.coerceIn(0f, 1.15f)
+        val sign = if (rtl) 1f else -1f
+        return sign * DEPTH_PUSHBACK_SHIFT_DP * density * p
+    }
+
+    /** Reusable zero-allocation tactile rubber-band rebound when D-pad hits a dead-end boundary. */
+    fun edgeBump(view: View?, dirX: Int, dirY: Int, reduced: Boolean) {
+        if (view == null || reduced || (dirX == 0 && dirY == 0) || !ValueAnimator.areAnimatorsEnabled()) return
+        val d = view.resources.displayMetrics.density
+        if (dirX != 0) triggerBumpAxis(view, R.id.motion_bump_x, DynamicAnimation.TRANSLATION_X, dirX, d)
+        if (dirY != 0) triggerBumpAxis(view, R.id.motion_bump_y, DynamicAnimation.TRANSLATION_Y, dirY, d)
+    }
+
+    private fun triggerBumpAxis(
+        view: View, tagId: Int, property: DynamicAnimation.ViewProperty, dir: Int, density: Float
+    ) {
+        val s = (view.getTag(tagId) as? SpringAnimation) ?: SpringAnimation(view, property, 0f).also {
+            configureEdgeBump(it)
+            view.setTag(tagId, it)
+        }
+        val offset = edgeBumpOffsetPx(dir, density)
+        val vel = (if (dir > 0) 1f else -1f) * EDGE_BUMP_VELOCITY_DP * density
+        s.cancel()
+        s.setStartValue(offset)
+        s.setStartVelocity(vel)
+        s.animateToFinalPosition(0f)
+    }
 
     private fun spring(s: SpringAnimation, pos: Float?, stiff: Float, damp: Float, minChange: Float) {
         s.spring = (if (pos != null) SpringForce(pos) else SpringForce()).setStiffness(stiff).setDampingRatio(damp)
@@ -131,6 +196,7 @@ internal object Motion {
     fun revealDrawer(scrim: View?, drawer: View?, animate: Boolean, reduced: Boolean, rtl: Boolean) {
         scrim?.animate()?.withEndAction(null)?.cancel()
         drawer?.animate()?.withEndAction(null)?.cancel()
+        cancelDrawerSprings(drawer)
         if (!animate) {
             scrim?.alpha = 1f
             drawer?.apply { alpha = 1f; translationX = 0f; scaleX = 1f; scaleY = 1f }
@@ -139,10 +205,17 @@ internal object Motion {
         val dur = duration(reduced, DRAWER_ENTER_MS).toLong()
         scrim?.apply { alpha = 0f; animate().alpha(1f).setDuration(dur).setInterpolator(DECEL_SOFT).start() }
         drawer?.apply {
-            val offset = if (reduced) 0f else (if (rtl) -52f else 52f) * resources.displayMetrics.density
-            alpha = 0f; translationX = offset; scaleX = if (reduced) 1f else 0.985f; scaleY = scaleX
-            animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
-                .setDuration(dur).setInterpolator(ROW_CURVE).withLayer().start()
+            if (reduced || !ValueAnimator.areAnimatorsEnabled()) {
+                alpha = 0f; translationX = 0f; scaleX = 1f; scaleY = 1f
+                animate().alpha(1f).setDuration(dur).setInterpolator(DECEL_SOFT).start()
+                return@apply
+            }
+            // Slide from right edge at alpha=1f so HWUI never allocates a per-frame saveLayerAlpha FBO on Mali-G31.
+            val d = resources.displayMetrics.density
+            val offset = (if (rtl) -120f else 120f) * d
+            alpha = 1f; translationX = offset; scaleX = 1f; scaleY = 1f
+            drawerSpring(this, R.id.motion_drawer_x, DynamicAnimation.TRANSLATION_X, 0.75f)
+                .apply { setStartValue(offset); animateToFinalPosition(0f) }
         }
     }
 
@@ -151,13 +224,28 @@ internal object Motion {
     ) {
         scrim?.animate()?.withEndAction(null)?.cancel()
         drawer?.animate()?.withEndAction(null)?.cancel()
+        cancelDrawerSprings(drawer)
         if (!animate || drawer == null) { onEnd?.run(); return }
         val dur = duration(reduced, DRAWER_EXIT_MS).toLong()
         scrim?.animate()?.alpha(0f)?.setDuration(dur)?.setInterpolator(DECEL_CRISP)?.start()
-        val offset = if (reduced) 0f else (if (rtl) -48f else 48f) * drawer.resources.displayMetrics.density
-        val s = if (reduced) 1f else 0.985f
-        drawer.animate().alpha(0f).translationX(offset).scaleX(s).scaleY(s)
-            .setDuration(dur).setInterpolator(DECEL_CRISP).withLayer().withEndAction(onEnd).start()
+        if (reduced) {
+            drawer.animate().alpha(0f).setDuration(dur).setInterpolator(DECEL_CRISP).withEndAction(onEnd).start()
+            return
+        }
+        val offset = (if (rtl) -120f else 120f) * drawer.resources.displayMetrics.density
+        drawer.animate().translationX(offset)
+            .setDuration(dur).setInterpolator(DECEL_CRISP).withEndAction(onEnd).start()
+    }
+
+    private fun drawerSpring(
+        view: View, tagId: Int, prop: DynamicAnimation.ViewProperty, minChange: Float
+    ): SpringAnimation = (view.getTag(tagId) as? SpringAnimation) ?: SpringAnimation(view, prop).also {
+        spring(it, null, DRAWER_SPRING_STIFFNESS, DRAWER_SPRING_DAMPING, minChange)
+        view.setTag(tagId, it)
+    }
+
+    private fun cancelDrawerSprings(drawer: View?) {
+        (drawer?.getTag(R.id.motion_drawer_x) as? SpringAnimation)?.cancel()
     }
 
     fun revealVerse(view: TextView?, line: String?, animate: Boolean, reduced: Boolean) {

@@ -11,18 +11,24 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import java.util.EnumMap
 import java.util.function.IntFunction
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Zero-allocation Canvas-drawn tvOS-style pill toggle switch. */
+/** Zero-allocation spring-driven tvOS-style pill toggle switch with velocity thumb squish and a11y semantics. */
 class GlassSwitchView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
@@ -36,25 +42,45 @@ class GlassSwitchView @JvmOverloads constructor(
     private val thumbShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2E000000 }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
     private val trackRect = RectF()
+    private val thumbRect = RectF()
     private var checked = false
     private var progress = 0f
-    private var animator: ValueAnimator? = null
+    private var squish = 0f
+    private val spring = SpringAnimation(this, object : FloatPropertyCompat<GlassSwitchView>("switchProgress") {
+        override fun getValue(v: GlassSwitchView) = v.progress
+        override fun setValue(v: GlassSwitchView, value: Float) {
+            val delta = abs(value - v.progress)
+            v.progress = value
+            v.squish = minOf(0.22f, delta * 2.2f)
+            v.invalidate()
+        }
+    }).apply {
+        Motion.configureSwitch(this)
+        addEndListener { _, _, _, _ -> if (squish != 0f) { squish = 0f; invalidate() } }
+    }
 
-    init { isFocusable = false; isClickable = false }
+    init {
+        isFocusable = false; isClickable = false
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.Switch"
+                info.isCheckable = true
+                info.isChecked = checked
+            }
+        }
+    }
 
     fun setChecked(checked: Boolean, animate: Boolean) {
-        if (this.checked == checked && animator?.isRunning != true) {
-            progress = if (checked) 1f else 0f; invalidate(); return
+        val target = if (checked) 1f else 0f
+        if (this.checked == checked && !spring.isRunning && abs(progress - target) < 0.002f) {
+            progress = target; squish = 0f; invalidate(); return
         }
         this.checked = checked
-        val target = if (checked) 1f else 0f
-        animator?.cancel(); animator = null
-        if (!animate || !ValueAnimator.areAnimatorsEnabled()) { progress = target; invalidate(); return }
-        animator = ValueAnimator.ofFloat(progress, target).apply {
-            duration = 180L; interpolator = Motion.DECEL_CRISP
-            addUpdateListener { progress = it.animatedValue as Float; invalidate() }
-            start()
+        if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+            spring.cancel(); progress = target; squish = 0f; invalidate(); return
         }
+        spring.animateToFinalPosition(target)
     }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) =
@@ -63,27 +89,34 @@ class GlassSwitchView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        val clamped = progress.coerceIn(0f, 1f)
         val inset = density * 0.5f
         trackRect.set(inset, inset, w - inset, h - inset)
         val r = (h - 2f * inset) * 0.5f
-        trackPaint.color = EVAL.evaluate(progress, trackOff, trackOn) as Int
-        rimPaint.color = EVAL.evaluate(progress, rimOff, rimOn) as Int
+        trackPaint.color = EVAL.evaluate(clamped, trackOff, trackOn) as Int
+        rimPaint.color = EVAL.evaluate(clamped, rimOff, rimOn) as Int
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
         canvas.drawRoundRect(trackRect, r, r, rimPaint)
         val pad = 3.2f * density
         val thumbR = maxOf(2f, (h - pad * 2f) * 0.5f)
-        val cx = (pad + thumbR) + ((w - pad - thumbR) - (pad + thumbR)) * progress
+        val halfW = thumbR * (1f + squish)
+        val minCx = pad + halfW; val maxCx = maxOf(minCx, w - pad - halfW)
+        val cx = minCx + (maxCx - minCx) * clamped
         val cy = h * 0.5f
-        if (isEnabled) canvas.drawCircle(cx, cy + 0.9f * density, thumbR + 0.8f * density, thumbShadowPaint)
+        if (isEnabled) {
+            thumbRect.set(cx - halfW - 0.7f * density, cy - thumbR + 0.2f * density, cx + halfW + 0.7f * density, cy + thumbR + 1.6f * density)
+            canvas.drawRoundRect(thumbRect, thumbR + 0.7f * density, thumbR + 0.7f * density, thumbShadowPaint)
+        }
         thumbPaint.alpha = if (isEnabled) 255 else 150
-        canvas.drawCircle(cx, cy, thumbR, thumbPaint)
+        thumbRect.set(cx - halfW, cy - thumbR, cx + halfW, cy + thumbR)
+        canvas.drawRoundRect(thumbRect, thumbR, thumbR, thumbPaint)
     }
 
-    override fun onDetachedFromWindow() { animator?.cancel(); animator = null; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { spring.cancel(); squish = 0f; super.onDetachedFromWindow() }
     companion object { private val EVAL = ArgbEvaluator() }
 }
 
-/** Zero-allocation Canvas glowing progress track for inline D-pad Left/Right live parameter tuning. */
+/** Zero-allocation spring-driven glowing progress track with a11y progress semantics for inline D-pad tuning. */
 class InlineStepperTrackView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
@@ -99,21 +132,34 @@ class InlineStepperTrackView @JvmOverloads constructor(
     private val fillRect = RectF()
     private var fraction = 0f
     private var activeFocus = false
-    private var animator: ValueAnimator? = null
+    private val spring = SpringAnimation(this, object : FloatPropertyCompat<InlineStepperTrackView>("stepperFraction") {
+        override fun getValue(v: InlineStepperTrackView) = v.fraction
+        override fun setValue(v: InlineStepperTrackView, value: Float) { v.fraction = value; v.invalidate() }
+    }).also(Motion::configureStepper)
 
-    init { isFocusable = false; isClickable = false }
+    init {
+        isFocusable = false; isClickable = false
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.SeekBar"
+                val pct = fraction.coerceIn(0f, 1f) * 100f
+                info.rangeInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    AccessibilityNodeInfo.RangeInfo(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 100f, pct)
+                } else {
+                    @Suppress("DEPRECATION")
+                    AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 100f, pct)
+                }
+            }
+        }
+    }
 
     fun setProgressFraction(target: Float, animate: Boolean) {
         val clamped = target.coerceIn(0f, 1f)
-        animator?.cancel(); animator = null
         if (!animate || !ValueAnimator.areAnimatorsEnabled() || abs(clamped - fraction) < 0.002f) {
-            fraction = clamped; invalidate(); return
+            spring.cancel(); fraction = clamped; invalidate(); return
         }
-        animator = ValueAnimator.ofFloat(fraction, clamped).apply {
-            duration = 140L; interpolator = Motion.DECEL_CRISP
-            addUpdateListener { fraction = it.animatedValue as Float; invalidate() }
-            start()
-        }
+        spring.animateToFinalPosition(clamped)
     }
 
     fun setActiveFocus(focused: Boolean) { if (activeFocus != focused) { activeFocus = focused; invalidate() } }
@@ -128,19 +174,20 @@ class InlineStepperTrackView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        val clamped = fraction.coerceIn(0f, 1f)
         val thumbR = (if (activeFocus) 5.5f else 4.2f) * density
         val left = 6.5f * density; val right = maxOf(left + 1f, w - left)
         val cy = h * 0.5f; val r = 2f * density
         trackRect.set(left, cy - r, right, cy + r)
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
-        val thumbX = left + (right - left) * fraction
+        val thumbX = left + (right - left) * clamped
         if (thumbX > left) { fillRect.set(left, cy - r, thumbX, cy + r); canvas.drawRoundRect(fillRect, r, r, fillPaint) }
         if (activeFocus) canvas.drawCircle(thumbX, cy, thumbR + 3.4f * density, haloPaint)
         canvas.drawCircle(thumbX, cy + 0.7f * density, thumbR + 0.7f * density, thumbShadowPaint)
         canvas.drawCircle(thumbX, cy, thumbR, thumbPaint)
     }
 
-    override fun onDetachedFromWindow() { animator?.cancel(); animator = null; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { spring.cancel(); super.onDetachedFromWindow() }
 
     companion object {
         fun stepValue(current: Int, delta: Int, min: Int, max: Int) = (current + delta).coerceIn(min, max)
@@ -218,27 +265,35 @@ internal class SettingsDrawerNavigator(private val density: Float) {
     private fun transition(from: Page, to: Page, forward: Boolean, focusTarget: View?) {
         val outgoing = pageViews[from]; val incoming = pageViews[to] ?: return
         for ((_, v) in pageViews) if (v !== outgoing && v !== incoming) {
-            v.animate().withEndAction(null).cancel(); v.visibility = View.GONE; v.alpha = 1f; v.translationX = 0f
+            v.animate().withEndAction(null).cancel()
+            (v.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
+            v.visibility = View.GONE; v.alpha = 1f; v.translationX = 0f
         }
         outgoing?.animate()?.withEndAction(null)?.cancel()
+        (outgoing?.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
         incoming.animate().withEndAction(null).cancel()
+        (incoming.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
         if (!animateTransitions) {
             outgoing?.apply { visibility = View.GONE; alpha = 1f; translationX = 0f }
             incoming.apply { visibility = View.VISIBLE; alpha = 1f; translationX = 0f }
             focusView(incoming, focusTarget); return
         }
-        val travelOut = if (reducedMotion) 0f else (if (forward) -24f else 28f) * density
-        val travelIn = if (reducedMotion) 0f else (if (forward) 34f else -22f) * density
-        outgoing?.animate()?.alpha(0f)?.translationX(travelOut)
-            ?.setDuration(Motion.duration(reducedMotion, 140).toLong())
-            ?.setInterpolator(Motion.DECEL_CRISP)?.withLayer()
-            ?.withEndAction { if (state.current() != from) outgoing.visibility = View.GONE; outgoing.alpha = 1f; outgoing.translationX = 0f }
-            ?.start()
-        incoming.visibility = View.VISIBLE; incoming.alpha = 0f; incoming.translationX = travelIn
-        incoming.animate().alpha(1f).translationX(0f)
-            .setDuration(Motion.duration(reducedMotion, if (forward) 220 else 210).toLong())
-            .setInterpolator(Motion.ROW_CURVE).withLayer()
-            .withEndAction { incoming.alpha = 1f; incoming.translationX = 0f }.start()
+        outgoing?.apply { visibility = View.GONE; alpha = 1f; translationX = 0f }
+        incoming.visibility = View.VISIBLE
+        if (reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+            incoming.alpha = 1f; incoming.translationX = 0f
+        } else {
+            // Slide incoming page at alpha=1f inside clipChildren=true container: 0 saveLayerAlpha FBOs.
+            val travelIn = (if (forward) 42f else -28f) * density
+            incoming.alpha = 1f; incoming.translationX = travelIn
+            val spring = (incoming.getTag(R.id.motion_page_x) as? SpringAnimation)
+                ?: SpringAnimation(incoming, DynamicAnimation.TRANSLATION_X, 0f).apply {
+                    spring = SpringForce(0f).setStiffness(Motion.PAGE_SPRING_STIFFNESS).setDampingRatio(Motion.PAGE_SPRING_DAMPING)
+                    minimumVisibleChange = 0.5f
+                    incoming.setTag(R.id.motion_page_x, this)
+                }
+            spring.setStartValue(travelIn); spring.animateToFinalPosition(0f)
+        }
         focusView(incoming, focusTarget)
     }
 

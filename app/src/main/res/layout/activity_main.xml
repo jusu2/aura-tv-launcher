@@ -54,6 +54,15 @@
         android:visibility="gone"
         android:importantForAccessibility="no" />
 
+    <!-- Unified foreground stage: scales and shifts as one GPU RenderNode for Spatial Depth Pushback
+         while keeping the full-bleed wallpaper and ambient layers anchored at 1.0x behind it. -->
+    <FrameLayout
+        android:id="@+id/desktopStage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
     <!-- Top shelf: the focused dock app's name, positioned above the dock in code. -->
     <LinearLayout
         android:id="@+id/hero"
@@ -367,4 +376,5 @@
         android:layout_height="10dp"
         android:alpha="0"
         android:importantForAccessibility="no" />
+    </FrameLayout>
 </FrameLayout>

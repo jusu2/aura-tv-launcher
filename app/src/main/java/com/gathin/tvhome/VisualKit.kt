@@ -326,11 +326,14 @@ class TileMotion(
     private val scaleDelta = focusScale - 1f
     private val elevation = DOCK_LIFT_DP * density
     private val parallaxPx = PARALLAX_DP * density
+    private val densityPx = density
     private var lift = if (dock) elevation else 0f
     private var amount = 0f
     private var target = 0f
     private var tiltX = 0f
     private var tiltY = 0f
+    private var bumpX = 0f
+    private var bumpY = 0f
 
     private fun prop(name: String, get: () -> Float, set: (Float) -> Unit) =
         object : FloatPropertyCompat<TileMotion>(name) {
@@ -341,6 +344,8 @@ class TileMotion(
     private val spring = SpringAnimation(this, prop("tileEmphasis", { amount }, ::apply)).also { Motion.configureTileFocus(it, bounce) }
     private val tiltSpringX = SpringAnimation(this, prop("tileTiltX", { tiltX }) { tiltX = it; applyTilt() }).also(Motion::configureTileTilt)
     private val tiltSpringY = SpringAnimation(this, prop("tileTiltY", { tiltY }) { tiltY = it; applyTilt() }).also(Motion::configureTileTilt)
+    private val bumpSpringX = SpringAnimation(this, prop("tileBumpX", { bumpX }) { bumpX = it; applyTranslation() }).also(Motion::configureEdgeBump)
+    private val bumpSpringY = SpringAnimation(this, prop("tileBumpY", { bumpY }) { bumpY = it; applyTranslation() }).also(Motion::configureEdgeBump)
 
     init {
         val release = DynamicAnimation.OnAnimationEndListener { _, _, _, _ -> syncLayerType() }
@@ -372,8 +377,30 @@ class TileMotion(
         applyTilt(); syncLayerType()
     }
 
-    fun settle() { clearTilt(); moveTo(target, false) }
-    fun reset() { clearTilt(); moveTo(0f, false) }
+    /** Tactile rubber-band bump on dead-end boundary keys without disturbing elevation lift or focus scale. */
+    fun bump(dirX: Int, dirY: Int, animate: Boolean) {
+        if (!animate || (dirX == 0 && dirY == 0)) return
+        if (dirX != 0) {
+            val offset = Motion.edgeBumpOffsetPx(dirX, densityPx)
+            val vel = (if (dirX > 0) 1f else -1f) * Motion.EDGE_BUMP_VELOCITY_DP * densityPx
+            bumpX = offset
+            bumpSpringX.cancel(); bumpSpringX.setStartValue(offset); bumpSpringX.setStartVelocity(vel); bumpSpringX.animateToFinalPosition(0f)
+            val s = if (dirX > 0) 1f else -1f
+            tiltX = s * 0.42f; tiltSpringX.setStartValue(tiltX); tiltSpringX.setStartVelocity(s * 2.2f); tiltSpringX.animateToFinalPosition(0f)
+        }
+        if (dirY != 0) {
+            val offset = Motion.edgeBumpOffsetPx(dirY, densityPx)
+            val vel = (if (dirY > 0) 1f else -1f) * Motion.EDGE_BUMP_VELOCITY_DP * densityPx
+            bumpY = offset
+            bumpSpringY.cancel(); bumpSpringY.setStartValue(offset); bumpSpringY.setStartVelocity(vel); bumpSpringY.animateToFinalPosition(0f)
+            val s = if (dirY > 0) 1f else -1f
+            tiltY = s * 0.42f; tiltSpringY.setStartValue(tiltY); tiltSpringY.setStartVelocity(s * 2.2f); tiltSpringY.animateToFinalPosition(0f)
+        }
+        applyTranslation(); applyTilt()
+    }
+
+    fun settle() { clearTilt(); clearBump(); moveTo(target, false) }
+    fun reset() { clearTilt(); clearBump(); moveTo(0f, false) }
 
     private fun clearTilt() {
         tiltSpringX.cancel(); tiltSpringY.cancel()
@@ -381,16 +408,26 @@ class TileMotion(
         syncLayerType()
     }
 
+    private fun clearBump() {
+        bumpSpringX.cancel(); bumpSpringY.cancel()
+        if (bumpX != 0f || bumpY != 0f) { bumpX = 0f; bumpY = 0f; applyTranslation() }
+    }
+
     private fun syncLayerType() {
         // Direct RenderNode 2D transforms avoid 5x per-keypress FBO alloc/destroy stalls on Mali-G31.
         if (card.layerType != View.LAYER_TYPE_NONE) card.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
+
+    private fun applyTranslation() {
+        card.translationX = bumpX
+        card.translationY = -lift * amount + bumpY
     }
 
     private fun apply(value: Float) {
         amount = value
         val scale = 1f + scaleDelta * value
         card.scaleX = scale; card.scaleY = scale
-        card.translationY = -lift * value
+        applyTranslation()
         val targetZ = if (value >= 0.7f) elevation else 0f
         if (card.translationZ != targetZ) card.translationZ = targetZ
     }
@@ -498,6 +535,22 @@ class FocusHighlight(
         }
     }
 
+    fun bump(dirX: Int, dirY: Int) {
+        if (!shown || !animations || reduced || (dirX == 0 && dirY == 0)) return
+        if (dirX != 0) {
+            val offset = Motion.edgeBumpOffsetPx(dirX, density)
+            val vel = (if (dirX > 0) 1f else -1f) * Motion.EDGE_BUMP_VELOCITY_DP * density
+            springX.cancel(); springX.setStartValue(anchor.contentX() + offset); springX.setStartVelocity(vel)
+            springX.animateToFinalPosition(anchor.contentX())
+        }
+        if (dirY != 0) {
+            val offset = Motion.edgeBumpOffsetPx(dirY, density)
+            val vel = (if (dirY > 0) 1f else -1f) * Motion.EDGE_BUMP_VELOCITY_DP * density
+            springY.cancel(); springY.setStartValue(anchor.contentY() + offset); springY.setStartVelocity(vel)
+            springY.animateToFinalPosition(anchor.contentY())
+        }
+    }
+
     fun hide(animate: Boolean) {
         card = null; glass.cancelSheen()
         if (!shown && animate) return
@@ -516,21 +569,29 @@ class FocusHighlight(
     override fun close() { hide(false); grid.removeOnScrollListener(scroll); grid.removeOnLayoutChangeListener(layout) }
 }
 
-/** Shared launch transition and press feedback helpers. */
+/** Shared launch transition (card-origin clip reveal when anchored) and press feedback helpers. */
 object LaunchMotion {
     fun options(context: Context, enabled: Boolean, reduced: Boolean): Bundle? =
-        if (!enabled) null else ActivityOptions.makeCustomAnimation(
+        options(null, context, enabled, reduced)
+
+    fun options(anchor: View?, context: Context, enabled: Boolean, reduced: Boolean): Bundle? {
+        if (!enabled) return null
+        if (!reduced && anchor != null && anchor.width > 0 && anchor.height > 0 && anchor.isAttachedToWindow) {
+            return ActivityOptions.makeClipRevealAnimation(anchor, 0, 0, anchor.width, anchor.height).toBundle()
+        }
+        return ActivityOptions.makeCustomAnimation(
             context,
             if (reduced) R.anim.app_open_reduced_enter else R.anim.app_open_enter,
             if (reduced) R.anim.app_open_reduced_exit else R.anim.app_open_exit
         ).toBundle()
+    }
 
     fun confirmKey(code: Int): Boolean =
         code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
 
     fun press(card: View, pressed: Boolean, focusedScale: Float, reduced: Boolean) {
         card.animate().cancel()
-        val scale = focusedScale * if (pressed) 0.97f else 1f
+        val scale = focusedScale * if (pressed) 0.955f else 1f
         card.animate().scaleX(scale).scaleY(scale)
             .setDuration(Motion.duration(reduced, if (pressed) Motion.PRESS_DOWN_MS else Motion.PRESS_RELEASE_MS).toLong())
             .setInterpolator(Motion.PRESS_CURVE).start()

@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class SettingsDiffTest {
     @Test fun identicalConfigsRequireNoAction() {
@@ -28,6 +29,15 @@ class SettingsDiffTest {
         assertTrue(diff.wallpaperChanged)
         assertTrue(diff.dockOpacityChanged)
         assertTrue(diff.cardCornerRadiusChanged)
+    }
+
+    @Test fun externalWallpaperFileDiscoveryHotReloadsWithoutRecreate() {
+        val coldFast = Config(wallpaperEnabled = true, wallpaper = null, wallpapers = emptyList())
+        val externalFile = File("/sdcard/Wallpapers/aurora.jpg")
+        val reconciled = coldFast.copy(wallpaper = externalFile, wallpapers = listOf(externalFile))
+        val diff = SettingsDiff.compare(coldFast, reconciled)
+        assertEquals(SettingsDiff.Action.HOT_RELOAD, diff.action)
+        assertTrue(diff.wallpaperChanged)
     }
 
     @Test fun structuralChangesRequireRecreate() {

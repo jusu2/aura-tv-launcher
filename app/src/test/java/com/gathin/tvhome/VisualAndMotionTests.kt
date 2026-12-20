@@ -197,6 +197,21 @@ class MotionTest {
         assertTrue(Motion.SHEEN_SWEEP_MS > 0 && Motion.SHEEN_SWEEP_MS <= 400)
         assertTrue(Motion.DOCK_LIGHT_STIFFNESS > 0f && Motion.TILE_TILT_DAMPING > 0f)
     }
+
+    @Test fun edgeBumpAndSpatialDepthMathAreSignedAndBounded() {
+        assertEquals(Motion.EDGE_BUMP_DP * 2f, Motion.edgeBumpOffsetPx(1, 2f), 0.001f)
+        assertEquals(-Motion.EDGE_BUMP_DP * 2f, Motion.edgeBumpOffsetPx(-1, 2f), 0.001f)
+        assertEquals(0f, Motion.edgeBumpOffsetPx(0, 2f), 0.001f)
+
+        assertEquals(1f, Motion.depthScale(0f), 0.001f)
+        assertEquals(Motion.DEPTH_PUSHBACK_SCALE, Motion.depthScale(1f), 0.001f)
+        assertEquals(1f, Motion.depthScale(-2f), 0.001f)
+        assertTrue(Motion.depthScale(5f) < Motion.DEPTH_PUSHBACK_SCALE)
+
+        assertEquals(-Motion.DEPTH_PUSHBACK_SHIFT_DP * 2f, Motion.depthShiftPx(1f, 2f, rtl = false), 0.001f)
+        assertEquals(Motion.DEPTH_PUSHBACK_SHIFT_DP * 2f, Motion.depthShiftPx(1f, 2f, rtl = true), 0.001f)
+        assertEquals(0f, Motion.depthShiftPx(0f, 2f, rtl = false), 0.001f)
+    }
 }
 
 /** Plain JVM tests for the sunset palette: anchors, interpolation and clamping. */

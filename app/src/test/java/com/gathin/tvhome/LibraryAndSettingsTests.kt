@@ -363,11 +363,18 @@ class SettingsLiveBridgeTest {
         assertEquals(1, secondCalls.get())
     }
 
-    @Test fun tracksOverlayOpenFlag() {
+    @Test fun tracksOverlayOpenFlagAndNotifiesStateTransitions() {
+        val events = ArrayList<Boolean>()
+        SettingsLiveBridge.register(object : SettingsLiveBridge.Listener {
+            override fun onLiveSettingsChanged() = Unit
+            override fun onOverlayStateChanged(open: Boolean) { events.add(open) }
+        })
         assertFalse(SettingsLiveBridge.isOverlayOpen())
         SettingsLiveBridge.setOverlayOpen(true)
+        SettingsLiveBridge.setOverlayOpen(true) // duplicate state should not re-emit
         assertTrue(SettingsLiveBridge.isOverlayOpen())
         SettingsLiveBridge.setOverlayOpen(false)
         assertFalse(SettingsLiveBridge.isOverlayOpen())
+        assertEquals(listOf(true, false), events)
     }
 }

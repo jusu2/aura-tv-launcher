@@ -59,6 +59,7 @@ class VideoWallpaperSurface(context: Context) : SurfaceView(context), SurfaceHol
     private var playerSeeking = false
     private var seekOnPrepare = 0L
     @Volatile private var renderedFirstFrame = false
+    @Volatile private var looping = false
     @Volatile private var currentSource: String? = null
     @Volatile private var surfaceAvailable = false
     @Volatile private var resumed = false
@@ -76,6 +77,12 @@ class VideoWallpaperSurface(context: Context) : SurfaceView(context), SurfaceHol
         holder.addCallback(this)
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun setLoopingEnabled(enabled: Boolean) {
+        if (looping == enabled) return
+        looping = enabled
+        if (!destroyed) worker.post { if (!destroyed) runCatching { player?.isLooping = enabled } }
     }
 
     fun setOnFrameRenderedListener(l: OnFrameRenderedListener?) { frameListener = l }
@@ -110,7 +117,7 @@ class VideoWallpaperSurface(context: Context) : SurfaceView(context), SurfaceHol
                     setOnInfoListener(this@VideoWallpaperSurface)
                     setOnSeekCompleteListener(this@VideoWallpaperSurface)
                     setVolume(0f, 0f)
-                    isLooping = completionListener == null
+                    isLooping = looping || completionListener == null
                     when {
                         source.startsWith("http://") || source.startsWith("https://") -> setDataSource(source)
                         source.startsWith("content://") -> setDataSource(context.applicationContext, Uri.parse(source))
@@ -373,6 +380,7 @@ internal class WallpaperPlayer(
         val prev = engine
         engine = createEngine(config)
         prev.close()
+        videoSurface?.setLoopingEnabled(engine.getRotationIntervalMinutes() > 0)
         if (!config.wallpaperEnabled || config.wallpaperSource == UniversalWallpaperEngine.SOURCE_NONE) clearWallpaper()
         else if (forceRotate) engine.rotateNext()
     }
@@ -412,9 +420,11 @@ internal class WallpaperPlayer(
         val source = uriOrPath?.trim().orEmpty()
         if (source.isEmpty()) return
         val existing = videoSurface
+        val shouldLoop = engine.getRotationIntervalMinutes() > 0
         if (currentMediaVideo && existing != null && existing.hasSource(source)) {
             if (source != desiredVideoSource) { mediaGeneration++; pendingPlayback = null; videoColors.cancelPending() }
             desiredVideoSource = source; existing.visibility = View.VISIBLE
+            existing.setLoopingEnabled(shouldLoop)
             if (videoFrameVisible) { notifyMediaActive(true); hideTransitionImage(false, mediaGeneration) }
             if (active) existing.resume()
             return
@@ -450,6 +460,7 @@ internal class WallpaperPlayer(
             videoSurface = s
             root.addView(s, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
+        surface.setLoopingEnabled(shouldLoop)
         surface.visibility = View.VISIBLE
         updateBackdropCoverage()
         if (!closed && currentMediaVideo && req == mediaGeneration) {
@@ -642,7 +653,7 @@ internal class WallpaperPlayer(
     fun update() { if (active && !closed) engine.onTick() }
 
     fun releaseHiddenVideo() {
-        if (!active && !closed && currentMediaVideo && current != null) videoSurface?.suspendPlayback()
+        if (!active && !closed && currentMediaVideo) videoSurface?.suspendPlayback()
     }
 
     fun releaseForMemoryPressure() {

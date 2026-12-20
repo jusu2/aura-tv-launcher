@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.os.Environment
 import android.os.SystemClock
+import android.os.UserManager
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
 import org.json.JSONArray
@@ -182,7 +183,7 @@ internal data class Config(
             val key: String,
             val config: Config
         )
-        private val loadLock = Any()
+        private val themeSyncLock = Any()
         @Volatile private var cachedSnapshot: Snapshot? = null
 
         fun settingsChanged(seen: Long, current: Long): Boolean = seen != current
@@ -190,13 +191,28 @@ internal data class Config(
         fun dir(ctx: Context): File? = ctx.getExternalFilesDir(null)
         fun chosenDockOpacity(chosen: Int, theme: Int): Int = if (chosen in 0..100) chosen else theme
 
-        fun preloadAsync(ctx: Context) {
+        fun preloadAsync(ctx: Context, onLoaded: ((Config) -> Unit)? = null) {
             val app = ctx.applicationContext
-            AppExecutors.io().execute { runCatching { cached(app) } }
+            AppExecutors.io().execute {
+                val loaded = runCatching { load(app) }.getOrNull()
+                if (loaded != null && onLoaded != null) onLoaded(loaded)
+            }
+        }
+
+        /** Lock-free cold-start fast path: uses cached snapshot or internal mirror without blocking on external FUSE/SDCardFS. */
+        fun fastForColdStart(ctx: Context): Config {
+            val snap = cachedSnapshot
+            if (snap != null) {
+                val rev = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE).getLong(SETTINGS_REVISION_KEY, -1L)
+                val localeTag = ctx.resources.configuration.locales.toLanguageTags()
+                if (snap.rev == rev && snap.locale == localeTag) return snap.config
+            }
+            return loadInternal(ctx, allowExternalStorage = false)
         }
 
         fun cached(ctx: Context?): Config? {
             ctx ?: return null
+            if (ctx.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return null
             val rev = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE).getLong(SETTINGS_REVISION_KEY, -1L)
             val localeTag = ctx.resources.configuration.locales.toLanguageTags()
             val now = SystemClock.elapsedRealtime()
@@ -213,7 +229,7 @@ internal data class Config(
         }
 
         fun motionPolicy(ctx: Context): Motion.Policy {
-            val cfg = cached(ctx)!!
+            val cfg = cached(ctx) ?: fastForColdStart(ctx)
             val anim = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE)
                 .getBoolean("animations", cfg.animations)
             return Motion.Policy(anim, cfg.reducedMotion, cfg.focusOvershoot, cfg.advancedEffects)
@@ -238,11 +254,13 @@ internal data class Config(
             }
         }
 
-        fun load(ctx: Context): Config = synchronized(loadLock) {
+        fun load(ctx: Context): Config = loadInternal(ctx, allowExternalStorage = true)
+
+        private fun loadInternal(ctx: Context, allowExternalStorage: Boolean): Config {
             val res = ctx.resources
-            val dir = dir(ctx)
+            val dir = if (allowExternalStorage) dir(ctx) else null
             val file = dir?.let { File(it, FILE_NAME) }
-            val mounted = Environment.MEDIA_MOUNTED == Environment.getExternalStorageState()
+            val mounted = allowExternalStorage && Environment.MEDIA_MOUNTED == Environment.getExternalStorageState()
             val json = readOverlay(ctx, file, mounted)
 
             fun bool(id: Int, key: String): Boolean = res.getBoolean(id).let { json?.bool(key, it) ?: it }
@@ -257,7 +275,7 @@ internal data class Config(
             }
 
             val choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE)
-            if (mounted) syncThemeChoices(choices, dir, file)
+            if (mounted) synchronized(themeSyncLock) { syncThemeChoices(choices, dir, file) }
             val columns = choices.getInt("columns", intIn(R.integer.columns, "columns", 1, 8))
                 .takeIf { it in 4..7 } ?: intIn(R.integer.columns, "columns", 1, 8)
             val rowsBelowDock = choices.getInt(ROWS_BELOW_DOCK_KEY, intIn(R.integer.rows_below_dock, "rows_below_dock", 0, 3))
@@ -282,7 +300,7 @@ internal data class Config(
                 choice != null && (choice.startsWith("http://") || choice.startsWith("https://") || choice.startsWith("content://")) -> {
                     wallpaper = File(choice).also(wallpapers::add)
                 }
-                localOrCarousel && choice != null -> {
+                allowExternalStorage && localOrCarousel && choice != null -> {
                     WallpaperRotation.chosen(WallpaperRotation.allAvailable(ctx, dir), wallpaper, choice)?.let {
                         wallpapers.addAll(it); wallpaper = it.firstOrNull()
                     }
@@ -401,9 +419,11 @@ internal data class Config(
                 cardFocusScale = choices.getFloat(KEY_CARD_FOCUS_SCALE, DEFAULT_CARD_FOCUS_SCALE),
                 wallpaperSource = source
             ).normalized().also {
-                val rev = choices.getLong(SETTINGS_REVISION_KEY, -1L)
-                val localeTag = ctx.resources.configuration.locales.toLanguageTags()
-                cachedSnapshot = Snapshot(rev, localeTag, SystemClock.elapsedRealtime(), snapshotKey(ctx, rev, localeTag), it)
+                if (allowExternalStorage) {
+                    val rev = choices.getLong(SETTINGS_REVISION_KEY, -1L)
+                    val localeTag = ctx.resources.configuration.locales.toLanguageTags()
+                    cachedSnapshot = Snapshot(rev, localeTag, SystemClock.elapsedRealtime(), snapshotKey(ctx, rev, localeTag), it)
+                }
             }
         }
 

@@ -1,52 +1,77 @@
-# ART Baseline Profile for Aura TV Launcher
-# AOT-compiles cold start, focus highlight, D-pad grid scroll, wallpaper pipeline,
-# key services, and settings drawer hot paths on Android 9-14 (including Chromecast Android 14).
+# Surgical ART Baseline Profile for Aura TV Launcher
+# Targets only verified cold-start, D-pad navigation, render hot paths, and Settings Drawer
+# without bloating 2 GB TV mmap page cache with cold error/setup branches.
 
+# Cold-start bootstrap
 Lcom/gathin/tvhome/AuraApp;
-HSPLcom/gathin/tvhome/AuraApp;->**(**)**
-Lcom/gathin/tvhome/MainActivity;
-HSPLcom/gathin/tvhome/MainActivity;->**(**)**
+PLcom/gathin/tvhome/AuraApp;->onCreate()V
 Lcom/gathin/tvhome/Config;
-HSPLcom/gathin/tvhome/Config;->**(**)**
 Lcom/gathin/tvhome/Config$Companion;
-HSPLcom/gathin/tvhome/Config$Companion;->**(**)**
-Lcom/gathin/tvhome/AppAdapter;
-HSPLcom/gathin/tvhome/AppAdapter;->**(**)**
-Lcom/gathin/tvhome/AppAdapter$Holder;
-HSPLcom/gathin/tvhome/AppAdapter$Holder;->**(**)**
-Lcom/gathin/tvhome/DockDecoration;
-HSPLcom/gathin/tvhome/DockDecoration;->**(**)**
-Lcom/gathin/tvhome/GlassView;
-HSPLcom/gathin/tvhome/GlassView;->**(**)**
-Lcom/gathin/tvhome/SkyView;
-HSPLcom/gathin/tvhome/SkyView;->**(**)**
-Lcom/gathin/tvhome/FocusHighlight;
-HSPLcom/gathin/tvhome/FocusHighlight;->**(**)**
-Lcom/gathin/tvhome/TileMotion;
-HSPLcom/gathin/tvhome/TileMotion;->**(**)**
-Lcom/gathin/tvhome/Motion;
-HSPLcom/gathin/tvhome/Motion;->**(**)**
-Lcom/gathin/tvhome/BackdropController;
-HSPLcom/gathin/tvhome/BackdropController;->**(**)**
-Lcom/gathin/tvhome/HeroShelfController;
-HSPLcom/gathin/tvhome/HeroShelfController;->**(**)**
-Lcom/gathin/tvhome/TopBarController;
-HSPLcom/gathin/tvhome/TopBarController;->**(**)**
-Lcom/gathin/tvhome/HeaderTintController;
-HSPLcom/gathin/tvhome/HeaderTintController;->**(**)**
-Lcom/gathin/tvhome/WallpaperPlayer;
-HSPLcom/gathin/tvhome/WallpaperPlayer;->**(**)**
-Lcom/gathin/tvhome/SculptedClock;
-HSPLcom/gathin/tvhome/SculptedClock;->**(**)**
-Lcom/gathin/tvhome/AppCustomizationManager;
-HSPLcom/gathin/tvhome/AppCustomizationManager;->**(**)**
-Lcom/gathin/tvhome/HomeKeyService;
-HSPLcom/gathin/tvhome/HomeKeyService;->**(**)**
-Lcom/gathin/tvhome/InputKeyService;
-HSPLcom/gathin/tvhome/InputKeyService;->**(**)**
-Lcom/gathin/tvhome/LauncherSettingsActivity;
-HSPLcom/gathin/tvhome/LauncherSettingsActivity;->**(**)**
-Lcom/gathin/tvhome/SettingsDrawerNavigator;
-HSPLcom/gathin/tvhome/SettingsDrawerNavigator;->**(**)**
+PLcom/gathin/tvhome/Config$Companion;->fastForColdStart(Landroid/content/Context;)Lcom/gathin/tvhome/Config;
+PLcom/gathin/tvhome/Config$Companion;->cached(Landroid/content/Context;)Lcom/gathin/tvhome/Config;
+PLcom/gathin/tvhome/Config$Companion;->load(Landroid/content/Context;)Lcom/gathin/tvhome/Config;
 Lcom/gathin/tvhome/core/AppExecutors;
-HSPLcom/gathin/tvhome/core/AppExecutors;->**(**)**
+PLcom/gathin/tvhome/core/AppExecutors;->io()Ljava/util/concurrent/ExecutorService;
+PLcom/gathin/tvhome/core/AppExecutors;->main()Landroid/os/Handler;
+
+# MainActivity startup & D-pad focus path
+Lcom/gathin/tvhome/MainActivity;
+PLcom/gathin/tvhome/MainActivity;->onCreate(Landroid/os/Bundle;)V
+PLcom/gathin/tvhome/MainActivity;->onStart()V
+PLcom/gathin/tvhome/MainActivity;->onResume()V
+HSPLcom/gathin/tvhome/MainActivity;->onTileFocused(ILandroid/view/View;)V
+HSPLcom/gathin/tvhome/MainActivity;->onTileVerticalKey(II)Z
+HSPLcom/gathin/tvhome/MainActivity;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+
+# RecyclerView tile binding & spring motion
+Lcom/gathin/tvhome/AppAdapter;
+HSPLcom/gathin/tvhome/AppAdapter;->onCreateViewHolder(Landroid/view/ViewGroup;I)Landroidx/recyclerview/widget/RecyclerView$ViewHolder;
+HSPLcom/gathin/tvhome/AppAdapter;->onBindViewHolder(Landroidx/recyclerview/widget/RecyclerView$ViewHolder;I)V
+HSPLcom/gathin/tvhome/AppAdapter;->updateTileMotion(Z)V
+Lcom/gathin/tvhome/AppAdapter$Holder;
+Lcom/gathin/tvhome/TileMotion;
+HSPLcom/gathin/tvhome/TileMotion;->moveTo(FZ)V
+HSPLcom/gathin/tvhome/TileMotion;->impulse(IIZ)V
+HSPLcom/gathin/tvhome/TileMotion;->bump(IIZ)V
+HSPLcom/gathin/tvhome/TileMotion;->apply(F)V
+HSPLcom/gathin/tvhome/TileMotion;->applyTilt()V
+
+# Focus highlight, dock glass, and optical surfaces (per-frame render hot paths)
+Lcom/gathin/tvhome/FocusHighlight;
+HSPLcom/gathin/tvhome/FocusHighlight;->focus(Landroid/view/View;FF)I
+HSPLcom/gathin/tvhome/FocusHighlight;->fit()V
+HSPLcom/gathin/tvhome/FocusHighlight;->bump(II)V
+Lcom/gathin/tvhome/GlassView;
+HSPLcom/gathin/tvhome/GlassView;->onDraw(Landroid/graphics/Canvas;)V
+HSPLcom/gathin/tvhome/GlassView;->setAccent(IZ)V
+Lcom/gathin/tvhome/DockDecoration;
+HSPLcom/gathin/tvhome/DockDecoration;->onDraw(Landroid/graphics/Canvas;Landroidx/recyclerview/widget/RecyclerView;Landroidx/recyclerview/widget/RecyclerView$State;)V
+HSPLcom/gathin/tvhome/DockDecoration;->setFocusTarget(FIZ)V
+Lcom/gathin/tvhome/TileRimDrawable;
+HSPLcom/gathin/tvhome/TileRimDrawable;->draw(Landroid/graphics/Canvas;)V
+Lcom/gathin/tvhome/OpticalGlass;
+Lcom/gathin/tvhome/GlassSurface;
+HSPLcom/gathin/tvhome/GlassSurface$BackdropDrawable;->draw(Landroid/graphics/Canvas;)V
+Lcom/gathin/tvhome/Motion;
+HSPLcom/gathin/tvhome/Motion;->edgeBump(Landroid/view/View;IIZ)V
+
+# Hero shelf, header, wallpaper & key services
+Lcom/gathin/tvhome/HeroShelfController;
+HSPLcom/gathin/tvhome/HeroShelfController;->showHero(*)V
+Lcom/gathin/tvhome/BackdropController;
+Lcom/gathin/tvhome/TopBarController;
+Lcom/gathin/tvhome/SculptedClock;
+HSPLcom/gathin/tvhome/SculptedClock;->onDraw(Landroid/graphics/Canvas;)V
+Lcom/gathin/tvhome/WallpaperPlayer;
+PLcom/gathin/tvhome/WallpaperPlayer;->start()V
+Lcom/gathin/tvhome/HomeKeyService;
+HSPLcom/gathin/tvhome/HomeKeyService;->onKeyEvent(Landroid/view/KeyEvent;)Z
+Lcom/gathin/tvhome/InputKeyService;
+HSPLcom/gathin/tvhome/InputKeyService;->onKeyEvent(Landroid/view/KeyEvent;)Z
+
+# Settings drawer & live controls
+Lcom/gathin/tvhome/LauncherSettingsActivity;
+PLcom/gathin/tvhome/LauncherSettingsActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/gathin/tvhome/SettingsDrawerNavigator;
+HSPLcom/gathin/tvhome/GlassSwitchView;->onDraw(Landroid/graphics/Canvas;)V
+HSPLcom/gathin/tvhome/InlineStepperTrackView;->onDraw(Landroid/graphics/Canvas;)V

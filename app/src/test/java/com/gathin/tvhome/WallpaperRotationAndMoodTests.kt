@@ -298,3 +298,35 @@ class WallpaperRotationTest {
         assertTrue(WallpaperRotation.due(20 * minute, 10 * minute, 5 * minute)) // clock went back
     }
 }
+
+class PluginWallpaperManagerSecurityTest {
+    private fun info(pkg: String) = PluginWallpaperManager.ProviderInfo(pkg, "$pkg.Svc", pkg)
+
+    @Test
+    fun avoidsBlindBindingWhenMultipleUnknownProvidersExist() {
+        assertNull(PluginWallpaperManager.selectDefaultProvider(emptyList()))
+        val single = info("com.example.only")
+        assertEquals(single, PluginWallpaperManager.selectDefaultProvider(listOf(single)))
+
+        val a = info("com.example.first")
+        val b = info("com.example.second")
+        assertNull(PluginWallpaperManager.selectDefaultProvider(listOf(a, b)))
+
+        val aerial = info("com.neilturner.aerialviews")
+        assertEquals(aerial, PluginWallpaperManager.selectDefaultProvider(listOf(a, aerial, b)))
+    }
+
+    @Test
+    fun filtersMalformedOrDangerousPluginUris() {
+        assertTrue(PluginWallpaperManager.isAllowedPluginUri("https://cdn.example.com/a.mp4"))
+        assertTrue(PluginWallpaperManager.isAllowedPluginUri("http://192.168.1.5/wall.jpg"))
+        assertTrue(PluginWallpaperManager.isAllowedPluginUri("content://com.provider/img/1"))
+        assertTrue(PluginWallpaperManager.isAllowedPluginUri("file:///sdcard/Wallpapers/a.jpg"))
+        assertTrue(PluginWallpaperManager.isAllowedPluginUri("/sdcard/Wallpapers/a.mp4"))
+
+        assertFalse(PluginWallpaperManager.isAllowedPluginUri(""))
+        assertFalse(PluginWallpaperManager.isAllowedPluginUri("intent:#Intent;end"))
+        assertFalse(PluginWallpaperManager.isAllowedPluginUri("javascript:alert(1)"))
+        assertFalse(PluginWallpaperManager.isAllowedPluginUri("https://example.com/" + "a".repeat(2100)))
+    }
+}

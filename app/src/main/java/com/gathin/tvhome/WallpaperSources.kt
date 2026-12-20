@@ -312,8 +312,9 @@ class PluginWallpaperManager(context: Context) {
             AppExecutors.network().execute {
                 if (closed) return@execute
                 val discovered = discoverProviders(appContext)
-                if (discovered.isEmpty()) notify(callback) { it.onError(Exception("No wallpaper provider plugin installed")) }
-                else mainHandler.post { bindAndQuery(discovered[0].toComponentName(), callback) }
+                val selected = selectDefaultProvider(discovered)
+                if (selected == null) notify(callback) { it.onError(Exception("No explicit or unambiguous wallpaper plugin configured")) }
+                else mainHandler.post { bindAndQuery(selected.toComponentName(), callback) }
             }
         } catch (e: RejectedExecutionException) { notify(callback) { it.onError(e) } }
     }
@@ -395,16 +396,18 @@ class PluginWallpaperManager(context: Context) {
             return ArrayList<WallpaperItem>().apply {
                 for (i in 0 until size) {
                     if (reply.dataAvail() < 4) break
-                    if (reply.readInt() != 0 && reply.dataAvail() > 0) {
-                        val uri = reply.readString()
-                        val type = if (reply.dataAvail() >= 4) reply.readInt() else 0
-                        val displayMode = if (reply.dataAvail() >= 4) reply.readInt() else 0
-                        val title = if (reply.dataAvail() > 0) reply.readString() else ""
-                        val author = if (reply.dataAvail() > 0) reply.readString() else ""
-                        if (reply.dataAvail() > 0) reply.readString()
-                        if (reply.dataAvail() > 0) reply.readString()
-                        if (!uri.isNullOrEmpty()) add(WallpaperItem(uri, type, displayMode, title, author))
-                    }
+                    val present = reply.readInt()
+                    if (present == 0) continue
+                    if (present != 1 || reply.dataAvail() <= 0) break // malformed parcel marker: abort rather than desync
+                    val uri = reply.readString()?.trim().orEmpty()
+                    if (uri.length > MAX_URI_LEN) break
+                    val type = if (reply.dataAvail() >= 4) reply.readInt() else 0
+                    val displayMode = if (reply.dataAvail() >= 4) reply.readInt() else 0
+                    val title = if (reply.dataAvail() > 0) reply.readString().orEmpty().take(MAX_META_LEN) else ""
+                    val author = if (reply.dataAvail() > 0) reply.readString().orEmpty().take(MAX_META_LEN) else ""
+                    if (reply.dataAvail() > 0) reply.readString()
+                    if (reply.dataAvail() > 0) reply.readString()
+                    if (isAllowedPluginUri(uri)) add(WallpaperItem(uri, type, displayMode, title, author))
                 }
             }
         } finally { data.recycle(); reply.recycle() }
@@ -419,6 +422,22 @@ class PluginWallpaperManager(context: Context) {
         const val ACTION_WALLPAPER_PROVIDER = "tv.projectivy.plugin.WALLPAPER_PROVIDER"
         private const val DESCRIPTOR = "tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService"
         private const val TIMEOUT_MS = 6000L
+        private const val MAX_URI_LEN = 2048
+        private const val MAX_META_LEN = 256
+        private const val KNOWN_AERIAL_PKG = "com.neilturner.aerialviews"
+
+        /** Avoids blindly binding an arbitrary third-party plugin when multiple unchosen providers exist. */
+        fun selectDefaultProvider(discovered: List<ProviderInfo>): ProviderInfo? = when {
+            discovered.isEmpty() -> null
+            discovered.size == 1 -> discovered[0]
+            else -> discovered.firstOrNull { it.packageName == KNOWN_AERIAL_PKG }
+        }
+
+        fun isAllowedPluginUri(uri: String): Boolean {
+            if (uri.isEmpty() || uri.length > MAX_URI_LEN) return false
+            return uri.startsWith("https://") || uri.startsWith("http://")
+                || uri.startsWith("content://") || uri.startsWith("file://") || uri.startsWith("/")
+        }
 
         fun discoverProviders(context: Context?): List<ProviderInfo> {
             context ?: return emptyList()
@@ -576,7 +595,7 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
     @Volatile private var closed = false
     private var lastMood: String? = null
 
-    constructor(context: Context) : this(context, Config.cached(context)!!)
+    constructor(context: Context) : this(context, Config.cached(context) ?: Config.fastForColdStart(context))
 
     fun setListener(listener: WallpaperListener?) { this.listener = listener }
     fun getCurrentSource(): String = prefs.getString(KEY_WALLPAPER_SOURCE, config.wallpaperSource) ?: config.wallpaperSource

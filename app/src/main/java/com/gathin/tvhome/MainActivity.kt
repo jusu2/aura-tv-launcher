@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
@@ -35,6 +36,8 @@ import android.widget.PopupWindow
 import android.widget.RelativeLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.core.AppExecutors
@@ -62,6 +65,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private var homeAppKeys: Map<Int, String> = emptyMap()
 
     private lateinit var root: FrameLayout
+    private lateinit var desktopStage: FrameLayout
     private lateinit var grid: RecyclerView
     private lateinit var adapter: AppAdapter
     private lateinit var glass: GlassView
@@ -88,23 +92,35 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private var poetryView: TextView? = null
     private var stats: TextView? = null
 
-    private var pillsShown = false
-    private var tilesReady = false
-    private var orderLoaded = false
-    private var settingsRecreationPending = false
-    private var stopped = false
-    private var started = false
-    private var homeResumed = false
-    private var pendingArtworkFocusKey: String? = null
-    private var packageSequence = 0
-    private var networkRequest = 0
+    private enum class LibraryReturn { FOOTER, TOP_BAR, VPN_PILL }
+
+    private class HomeUiState {
+        var columns = 4
+        var lastFocused = 0
+        var lastFocusedKey: String? = null
+        var pillsShown = false
+        var tilesReady = false
+        var orderLoaded = false
+        var settingsRecreationPending = false
+        var stopped = false
+        var started = false
+        var homeResumed = false
+        var firstFrameReported = false
+        var pendingArtworkFocusKey: String? = null
+        var packageSequence = 0
+        var networkRequest = 0
+        var liveSettingsSeq = 0
+        var libraryFocusPending = false
+        var homeFocusPending = false
+        var libraryReturn = LibraryReturn.FOOTER
+    }
+
+    private val ui = HomeUiState()
     private var openPopup: PopupWindow? = null
     private var appLibrary: AppLibraryDialog? = null
-    private var libraryFromTopBar = false
-    private var libraryFromVpnPill = false
-    private var libraryFocusPending = false
-    private var homeFocusPending = false
     private var pendingFocusScroll: RecyclerView.OnScrollListener? = null
+    private var depthProgress = 0f
+    private var depthSpring: SpringAnimation? = null
 
     private val revealRect = Rect()
     private val handler = AppExecutors.main()
@@ -116,14 +132,19 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private val showIdleClock = Runnable { startActivity(Intent(this, ClockActivity::class.java)) }
     private val refreshNetwork = Runnable { updateWifiLabel() }
     private val releaseHiddenVideo = Runnable {
-        if (stopped && !isDestroyed) {
+        if (ui.stopped && !isDestroyed) {
             wallpaperPlayer.releaseHiddenVideo()
             dockDecoration?.releaseGpuCaches()
             glass.releaseCache()
             backdropController.clearHeroArtCache()
         }
     }
-    private val liveSettingsListener = SettingsLiveBridge.Listener { onLiveSettingsChanged() }
+    private val liveSettingsListener = object : SettingsLiveBridge.Listener {
+        override fun onLiveSettingsChanged() = this@MainActivity.onLiveSettingsChanged()
+        override fun onOverlayStateChanged(open: Boolean) {
+            handler.post { if (!isDestroyed && !isFinishing) setOverlayDepth(open) }
+        }
+    }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         private var lastValidated = false
@@ -187,19 +208,25 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
         density = resources.displayMetrics.density
         val heroDockGap = resources.getDimension(R.dimen.hero_dock_gap)
-        cfg = Config.cached(this) ?: Config.load(this)
+        cfg = Config.fastForColdStart(this)
         settingsRevision = settingsRevision()
         AuraLog.d("MainActivity", "onCreate: wallpaperSource=${cfg.wallpaperSource}, wallpaperEnabled=${cfg.wallpaperEnabled}")
 
+        if (savedInstanceState != null) {
+            ui.lastFocused = savedInstanceState.getInt(STATE_LAST_FOCUSED, 0)
+            ui.lastFocusedKey = savedInstanceState.getString(STATE_LAST_FOCUSED_KEY)
+        }
+
         if (cfg.restoreKeyServices) ServiceRepair.restore(this)
         homeAppKeys = RemoteKeys.parseAppKeys(cfg.appKeys)
-        COLUMNS = cfg.columns
+        ui.columns = cfg.columns
         advancedEffects = cfg.animations && cfg.advancedEffects
         pagedDock = cfg.dockRow && !cfg.singleRow && cfg.rowsBelowDock == 0
         idleClockMs = cfg.homeIdleClockMinutes * MINUTE_MS
         hiddenApps = HashSet(cfg.hiddenApps)
 
         root = findViewById<FrameLayout>(R.id.root).apply { background = null }
+        desktopStage = findViewById(R.id.desktopStage)
         window.setBackgroundDrawable(null)
 
         val wallpaperContainer = findViewById<FrameLayout>(R.id.wallpaperContainer) ?: root
@@ -224,10 +251,81 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         initWallpaperListeners()
         registerSystemListeners()
         SettingsLiveBridge.register(liveSettingsListener)
+        reconcileExternalConfigAsync()
 
         if (savedInstanceState == null && !openLauncherSettingsIfAsked(intent)) {
             inputController.openInputsIfAsked(intent) { setIntent(Intent(Intent.ACTION_MAIN)) }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_LAST_FOCUSED, ui.lastFocused)
+        outState.putString(STATE_LAST_FOCUSED_KEY, ui.lastFocusedKey)
+    }
+
+    /** Reconciles external SD-card config/wallpapers off the Main Thread after lock-free cold start. */
+    private fun reconcileExternalConfigAsync() {
+        Config.preloadAsync(this) { externalCfg ->
+            handler.post {
+                if (isDestroyed || isFinishing) return@post
+                val currentRev = settingsRevision()
+                val diff = SettingsDiff.compare(cfg, externalCfg)
+                when (diff.action) {
+                    SettingsDiff.Action.NONE -> Unit
+                    SettingsDiff.Action.HOT_RELOAD -> applyHotReloadSettings(externalCfg, diff, currentRev)
+                    SettingsDiff.Action.RECREATE -> {
+                        settingsRevision = currentRev
+                        recreate()
+                    }
+                }
+            }
+        }
+    }
+
+    private val depthOpenTask = Runnable { startOverlayDepthSpring(true) }
+
+    private fun setOverlayDepth(open: Boolean) {
+        if (!::desktopStage.isInitialized) return
+        handler.removeCallbacks(depthOpenTask)
+        if (!open) {
+            startOverlayDepthSpring(false)
+            return
+        }
+        // Stagger cleanly after the 5-frame drawer slide so MainActivity and Settings never contend on the same RenderThread VSync.
+        if (cfg.animations && !cfg.reducedMotion && ValueAnimator.areAnimatorsEnabled()) {
+            handler.postDelayed(depthOpenTask, 240L)
+        } else {
+            startOverlayDepthSpring(true)
+        }
+    }
+
+    private fun startOverlayDepthSpring(open: Boolean) {
+        if (!::desktopStage.isInitialized || isDestroyed || isFinishing) return
+        if (open && !SettingsLiveBridge.isOverlayOpen()) return
+        val target = if (open && cfg.animations && !cfg.reducedMotion) 1f else 0f
+        desktopStage.pivotX = desktopStage.width * (if (rtlAppGrid) 0.72f else 0.28f)
+        desktopStage.pivotY = desktopStage.height * 0.5f
+        if (!cfg.animations || cfg.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+            depthSpring?.cancel()
+            applyDepthPushback(target)
+            return
+        }
+        val spring = depthSpring ?: SpringAnimation(this, object : FloatPropertyCompat<MainActivity>("desktopDepth") {
+            override fun getValue(a: MainActivity) = a.depthProgress
+            override fun setValue(a: MainActivity, value: Float) = a.applyDepthPushback(value)
+        }).also { Motion.configureDepthPushback(it); depthSpring = it }
+        spring.animateToFinalPosition(target)
+    }
+
+    private fun applyDepthPushback(progress: Float) {
+        depthProgress = progress
+        if (!::desktopStage.isInitialized) return
+        val s = Motion.depthScale(progress)
+        val shiftX = Motion.depthShiftPx(progress, density, rtlAppGrid)
+        desktopStage.scaleX = s
+        desktopStage.scaleY = s
+        desktopStage.translationX = shiftX
     }
 
     private fun initHeaderAndTopBar() {
@@ -272,7 +370,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         topBarController = TopBarController(
             this, handler, object : TopBarController.Host {
                 override fun open(intent: Intent) = this@MainActivity.open(intent)
-                override fun openLibraryFromVpnPill() { onLibraryRequested(); libraryFromVpnPill = true }
+                override fun openLibraryFromVpnPill() { onLibraryRequested(); ui.libraryReturn = LibraryReturn.VPN_PILL }
             }, cfg, density, clockBlock, greeting, lunarDate,
             btnInputs, btnWifi, btnVpn, btnSettings, topButtons, headerTint
         )
@@ -292,7 +390,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         btnReorder.setOnClickListener { reorderController.toggleReorder() }
         btnReorder.visibility = if (cfg.reorderButton) View.VISIBLE else View.GONE
         if (!cfg.showNetworkPill) btnWifi.visibility = View.GONE
-        btnLibraryTop.setOnClickListener { onLibraryRequested(); libraryFromTopBar = true }
+        btnLibraryTop.setOnClickListener { onLibraryRequested(); ui.libraryReturn = LibraryReturn.TOP_BAR }
         btnLibraryTop.visibility = if (cfg.libraryButton && cfg.appLibrary) View.VISIBLE else View.GONE
 
         if (cfg.topMenu) {
@@ -320,14 +418,23 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         val rtlMenuBar = resources.getBoolean(R.bool.rtl_menu_bar)
         val pillKeys = View.OnKeyListener { v, code, ev ->
             if (ev.action != KeyEvent.ACTION_DOWN) return@OnKeyListener false
-            if (code == KeyEvent.KEYCODE_DPAD_UP) return@OnKeyListener true
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (cfg.animations) Motion.edgeBump(v, 0, -1, cfg.reducedMotion)
+                return@OnKeyListener true
+            }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                focusTile(if (cfg.singleRow) lastFocused else lastFocused % COLUMNS); return@OnKeyListener true
+                focusTile(if (cfg.singleRow) ui.lastFocused else ui.lastFocused % ui.columns); return@OnKeyListener true
             }
             val first = if (btnInputs.visibility == View.VISIBLE) R.id.btnInputs else topBarController.firstTopButton().id
             val left = if (rtlMenuBar) R.id.btnSettings else first
             val right = if (rtlMenuBar) first else R.id.btnSettings
-            (code == KeyEvent.KEYCODE_DPAD_LEFT && v.id == left) || (code == KeyEvent.KEYCODE_DPAD_RIGHT && v.id == right)
+            val hitLeft = code == KeyEvent.KEYCODE_DPAD_LEFT && v.id == left
+            val hitRight = code == KeyEvent.KEYCODE_DPAD_RIGHT && v.id == right
+            if (hitLeft || hitRight) {
+                if (cfg.animations) Motion.edgeBump(v, if (hitLeft) -1 else 1, 0, cfg.reducedMotion)
+                return@OnKeyListener true
+            }
+            false
         }
         listOf(btnInputs, btnWifi, btnVpn, btnSettings, btnReorder, btnLibraryTop).forEach { it.setOnKeyListener(pillKeys) }
         topBarController.addTopBarAppsAsync(cfg.topBarApps, cfg.launchActions, pillKeys)
@@ -346,10 +453,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         wallpaperPlayer.setSurfaceStateListener { mediaActive ->
             runOnUiThread {
                 if (isFinishing || isDestroyed || !::adapter.isInitialized) return@runOnUiThread
-                val focusPos = lastFocused.coerceIn(0, maxOf(0, adapter.appCount() - 1))
+                val focusPos = ui.lastFocused.coerceIn(0, maxOf(0, adapter.appCount() - 1))
                 val changed = backdropController.setWallpaperMediaActive(
-                    mediaActive, focusPos, adapter, cfg.dockRow && (cfg.singleRow || pagedDock || focusPos < COLUMNS),
-                    cfg.animations, cfg.reducedMotion, homeResumed, lastFocusedKey
+                    mediaActive, focusPos, adapter, cfg.dockRow && (cfg.singleRow || pagedDock || focusPos < ui.columns),
+                    cfg.animations, cfg.reducedMotion, ui.homeResumed, ui.lastFocusedKey
                 )
                 if (!changed) return@runOnUiThread
                 if (!mediaActive && backdropController.isAmbientActive() && focusPos < adapter.appCount()) {
@@ -365,10 +472,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         grid = findViewById(R.id.grid)
         val glm = HomeGridLayoutManager(this, cfg).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(pos: Int) = if (!cfg.singleRow && ::adapter.isInitialized && adapter.isLibraryAt(pos)) COLUMNS else 1
+                override fun getSpanSize(pos: Int) = if (!cfg.singleRow && ::adapter.isInitialized && adapter.isLibraryAt(pos)) ui.columns else 1
             }
             isItemPrefetchEnabled = true
-            initialPrefetchItemCount = COLUMNS * 2
+            initialPrefetchItemCount = ui.columns * 2
         }
         grid.apply {
             layoutManager = glm
@@ -383,7 +490,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                 override fun onChildViewDetachedFromWindow(v: View) = Unit
             })
         }
-        focusHighlight = FocusHighlight(root, grid, glass, cfg)
+        focusHighlight = FocusHighlight(desktopStage, grid, glass, cfg)
         if (pagedDock) {
             grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = updatePagedRowAlpha()
@@ -391,7 +498,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         }
         if (cfg.dockRow) {
             val dock = DockDecoration(
-                COLUMNS, density, cfg.cinematicHome, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass,
+                ui.columns, density, cfg.cinematicHome, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass,
                 cfg.dockEvenPadding, cfg.dockBand, cfg.singleRow, cfg.dockBandAll, cfg.rowsBelowDock
             ).also { dockDecoration = it; it.attach(grid); grid.addItemDecoration(it) }
             wallpaperPlayer.setBackdropListener { bmp -> dock.setBackdrop(bmp); grid.invalidate() }
@@ -400,14 +507,14 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (cfg.animations && !cfg.reducedMotion) {
             grid.layoutAnimation = LayoutAnimationController(AnimationUtils.loadAnimation(this, R.anim.tile_enter), 0.06f)
         }
-        adapter = AppAdapter(this, this, COLUMNS, cfg).also { grid.adapter = it }
+        adapter = AppAdapter(this, this, ui.columns, cfg).also { grid.adapter = it }
         attachGridPaddingCalculator()
 
         reorderController = ReorderController(this, adapter, object : ReorderController.Host {
             override fun focusedTilePosition() = this@MainActivity.focusedTilePosition()
             override fun currentFocus() = currentFocus
             override fun isGridFocused() = grid.hasFocus()
-            override fun lastFocused() = lastFocused
+            override fun lastFocused() = ui.lastFocused
             override fun focusTile(position: Int) = this@MainActivity.focusTile(position)
             override fun refocusAfterLayout(position: Int) = this@MainActivity.refocusAfterLayout(position)
             override fun keepScroll(change: Runnable) = this@MainActivity.keepScroll(change)
@@ -478,7 +585,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         grid.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val h = b - t; val basePadH = (8 * density).toInt()
             val spacingDp = Math.round(cfg.cardSpacing * 0.4f)
-            val tileW = AppAdapter.tileWidthPx(r - l - 2 * basePadH, h, COLUMNS, cfg.rowsBelowDock, cfg.dockTitle, cfg.dockRow, density, spacingDp, cfg.cardFocusScale)
+            val tileW = AppAdapter.tileWidthPx(r - l - 2 * basePadH, h, ui.columns, cfg.rowsBelowDock, cfg.dockTitle, cfg.dockRow, density, spacingDp, cfg.cardFocusScale)
             val itemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(tileW), density)
             val dockRowPx = itemH + (AppAdapter.DOCK_EXTRA_DP * density).toInt()
             val shelfClearance = if (cfg.appLibrary) heroShelf.measuredHeight() + (40 * density).toInt() else 0
@@ -496,7 +603,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                         grid.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
                             override fun onGlobalLayout() {
                                 grid.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                                val pos = lastFocused.coerceIn(0, maxOf(0, adapter.appCount() - 1))
+                                val pos = ui.lastFocused.coerceIn(0, maxOf(0, adapter.appCount() - 1))
                                 val card = grid.findViewHolderForAdapterPosition(pos)?.itemView?.findViewById<View>(R.id.card)
                                 if (card != null && card.isFocused) onTileFocused(pos, card)
                             }
@@ -549,48 +656,47 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (inputController.openInputsIfAsked(intent) { setIntent(Intent(Intent.ACTION_MAIN)) }) return
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return
         appLibrary?.close(); cancelPendingFocusScroll()
-        libraryFocusPending = false; homeFocusPending = true
+        ui.libraryFocusPending = false; ui.homeFocusPending = true
         (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(0, 0)
-        lastFocused = 0; lastFocusedKey = if (adapter.itemCount > 0) adapter.keyAt(0) else null
-        if (stopped) tileRefresh.onHomeAgain() else grid.post { focusTile(0) }
+        ui.lastFocused = 0; ui.lastFocusedKey = if (adapter.itemCount > 0) adapter.keyAt(0) else null
+        if (ui.stopped) tileRefresh.onHomeAgain() else grid.post { focusTile(0) }
     }
 
     override fun onStart() {
         super.onStart()
         handler.removeCallbacks(releaseHiddenVideo)
-        stopped = false; started = true
+        ui.stopped = false; ui.started = true
         registerLocalReceiver(timeReceiver, timeFilter)
         topBarController.updateClockVisibility(); tileRefresh.onStart()
     }
 
     override fun onResume() {
         super.onResume()
+        if (!SettingsLiveBridge.isOverlayOpen() && depthProgress > 0.001f) setOverlayDepth(false)
         val currentRev = settingsRevision()
         if (Config.settingsChanged(settingsRevision, currentRev)) {
-            val nextCfg = Config.cached(this) ?: Config.load(this)
+            val nextCfg = Config.cached(this) ?: Config.fastForColdStart(this)
             val diff = SettingsDiff.compare(cfg, nextCfg)
             if (diff.action == SettingsDiff.Action.RECREATE) { recreate(); return }
             applyHotReloadSettings(nextCfg, diff, currentRev)
             if (diff.action == SettingsDiff.Action.NONE) reloadApps(false)
         }
-        homeResumed = true
+        ui.homeResumed = true
         backdropController.onResume(); restartIdleClock(); cardPromptController.onResume()
         if (grid.adapter == null) grid.adapter = adapter
         when (tileRefresh.onResume(packagesChangedSinceRebuild())) {
-            TileRefresh.Action.REBUILD -> { tilesReady = false; reloadApps(true) }
-            TileRefresh.Action.REFOCUS -> { tilesReady = false; reloadApps(true, rebuild = false, entrance = false) }
+            TileRefresh.Action.REBUILD -> { ui.tilesReady = false; reloadApps(true) }
+            TileRefresh.Action.REFOCUS -> { ui.tilesReady = false; reloadApps(true, rebuild = false, entrance = false) }
             TileRefresh.Action.NOTHING -> Unit
         }
         if (openLiveTvAfterBoot()) return
         topBarController.updateGreeting(); refreshPoetry()
-        if (pillsShown) refreshPillsAfterNextDraw()
-        else { updateWifiLabel(); inputController.updateInputsButton(); pillsShown = true }
+        if (ui.pillsShown) refreshPillsAfterNextDraw()
+        else { updateWifiLabel(); inputController.updateInputsButton(); ui.pillsShown = true }
         if (cfg.showStats) { stats?.visibility = View.VISIBLE; statsMonitor.start() }
         backdropController.updateSky(); wallpaperPlayer.start(); refreshFocusedArtwork()
         handler.postDelayed(minuteTick, MINUTE_MS)
     }
-
-    private var liveSettingsSeq = 0
 
     private fun onLiveSettingsChanged() {
         if (isDestroyed || isFinishing) return
@@ -606,13 +712,13 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             focusHighlight.setCornerRadius(r)
             if (::adapter.isInitialized) adapter.setCardCornerRadius(r)
         }
-        val seq = ++liveSettingsSeq
+        val seq = ++ui.liveSettingsSeq
         val app = applicationContext
         AppExecutors.io().execute {
             val currentRev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0)
             val nextCfg = Config.load(app)
             handler.post {
-                if (isDestroyed || isFinishing || seq != liveSettingsSeq) return@post
+                if (isDestroyed || isFinishing || seq != ui.liveSettingsSeq) return@post
                 val diff = SettingsDiff.compare(cfg, nextCfg)
                 if (diff.action == SettingsDiff.Action.HOT_RELOAD) applyHotReloadSettings(nextCfg, diff, currentRev)
                 else if (diff.action == SettingsDiff.Action.RECREATE) applyVisualDelta(nextCfg, true, true, true)
@@ -657,12 +763,12 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             && data?.getBooleanExtra(LauncherSettingsActivity.EXTRA_REORDER, false) == true
         ) {
             intent.putExtra(LauncherSettingsActivity.EXTRA_REORDER, true)
-            settingsRecreationPending = true; settingsRevision = settingsRevision(); recreate()
+            ui.settingsRecreationPending = true; settingsRevision = settingsRevision(); recreate()
         }
     }
 
     private fun startPendingSettingsReorder() {
-        if (settingsRecreationPending || !tilesReady || !hasWindowFocus() || isFinishing
+        if (ui.settingsRecreationPending || !ui.tilesReady || !hasWindowFocus() || isFinishing
             || !intent.getBooleanExtra(LauncherSettingsActivity.EXTRA_REORDER, false)
         ) return
         intent.removeExtra(LauncherSettingsActivity.EXTRA_REORDER)
@@ -672,10 +778,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private fun reloadApps(animate: Boolean, rebuild: Boolean = true, entrance: Boolean = true) {
         if (!rebuild) { presentTiles(null, animate, entrance); return }
         if (reorderController.isReordering()) reorderController.endReorder()
-        tilesReady = false
+        ui.tilesReady = false
         val req = tileLoads.start(animate, entrance)
-        val since = packageSequence
-        val needOrder = !orderLoaded
+        val since = ui.packageSequence
+        val needOrder = !ui.orderLoaded
         val orderFile = if (needOrder) Order.file(applicationContext) else null
         tileLoader.executeLatest {
             try {
@@ -690,14 +796,14 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                 handler.post {
                     val pres = tileLoads.finish(req) ?: return@post
                     if (isDestroyed) return@post
-                    if (needOrder) { orderLoaded = true; adapter.setSavedOrder(Order.ranks(loadedOrder, cfg.dockApps), Order.docked(loadedOrder, cfg.dockApps)) }
-                    cardPromptController.setCards(discovered); packageSequence = seq
+                    if (needOrder) { ui.orderLoaded = true; adapter.setSavedOrder(Order.ranks(loadedOrder, cfg.dockApps), Order.docked(loadedOrder, cfg.dockApps)) }
+                    cardPromptController.setCards(discovered); ui.packageSequence = seq
                     presentTiles(snapshot, pres.focus, pres.entrance)
                 }
             } catch (e: RuntimeException) {
                 handler.post {
                     if (tileLoads.finish(req) == null || isDestroyed) return@post
-                    tileRefresh.invalidate(); tilesReady = adapter.appCount() > 0
+                    tileRefresh.invalidate(); ui.tilesReady = adapter.appCount() > 0
                     AuraLog.w("Aura.Tiles", "Unable to refresh applications", e)
                 }
             }
@@ -708,20 +814,20 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (snapshot != null && reorderController.isReordering()) reorderController.endReorder()
         cancelPendingFocusScroll()
         val footer = grid.findViewHolderForAdapterPosition(adapter.appCount())
-        val restoreLibrary = !homeFocusPending && adapter.isLibraryAt(adapter.appCount())
+        val restoreLibrary = !ui.homeFocusPending && adapter.isLibraryAt(adapter.appCount())
             && footer?.itemView?.findViewById<View>(R.id.btnLibrary)?.hasFocus() == true
-        val returnKey = lastFocusedKey; val returnSlot = lastFocused
+        val returnKey = ui.lastFocusedKey; val returnSlot = ui.lastFocused
         val restoreFocus = appLibrary == null && (animate || grid.hasFocus())
         if (restoreFocus) { focusHighlight.hide(false); heroShelf.resetOnReload(); backdropController.resetFocusAlpha() }
         if (snapshot != null) {
             backdropController.clearHeroArtCache()
             adapter.apply(snapshot)
-            lastFocusedKey = returnKey; lastFocused = returnSlot
+            ui.lastFocusedKey = returnKey; ui.lastFocused = returnSlot
             if (pagedDock) {
                 dockDecoration?.let { dock ->
-                    val total = DockDecoration.pageCount(adapter.appCount(), COLUMNS)
+                    val total = DockDecoration.pageCount(adapter.appCount(), ui.columns)
                     val fp = adapter.positionOf(returnKey)
-                    dock.setPageState(DockDecoration.pageIndex(if (fp >= 0) fp else returnSlot, COLUMNS, total), total, false)
+                    dock.setPageState(DockDecoration.pageIndex(if (fp >= 0) fp else returnSlot, ui.columns, total), total, false)
                 }
                 grid.post(::updatePagedRowAlpha)
             }
@@ -734,29 +840,37 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             if (restoreLibrary) grid.post(::focusLibrary) else restoreFocus()
         } else {
             val pos = adapter.positionOf(returnKey)
-            lastFocused = (if (pos >= 0) pos else returnSlot).coerceIn(0, maxOf(0, adapter.appCount() - 1))
-            lastFocusedKey = adapter.keyAt(lastFocused)
+            ui.lastFocused = (if (pos >= 0) pos else returnSlot).coerceIn(0, maxOf(0, adapter.appCount() - 1))
+            ui.lastFocusedKey = adapter.keyAt(ui.lastFocused)
             if (pos < 0) heroShelf.hideHero(cfg.animations, cfg.reducedMotion)
-            tilesReady = true; startPendingSettingsReorder()
-            cardPromptController.showCardPrompt(tilesReady, hasWindowFocus(), reorderController.isReordering())
+            markTilesReady()
         }
     }
 
+    private fun markTilesReady() {
+        ui.tilesReady = true
+        if (!ui.firstFrameReported) {
+            ui.firstFrameReported = true
+            runCatching { reportFullyDrawn() }
+        }
+        startPendingSettingsReorder()
+        cardPromptController.showCardPrompt(ui.tilesReady, hasWindowFocus(), reorderController.isReordering())
+    }
+
     private fun packagesChangedSinceRebuild(): Boolean =
-        packageManager.getChangedPackages(packageSequence)?.packageNames?.isNotEmpty() == true
+        packageManager.getChangedPackages(ui.packageSequence)?.packageNames?.isNotEmpty() == true
 
     private fun restoreFocus() {
-        val returnToLibrary = libraryFocusPending; val returnKey = lastFocusedKey; val returnSlot = lastFocused
+        val returnToLibrary = ui.libraryFocusPending; val returnKey = ui.lastFocusedKey; val returnSlot = ui.lastFocused
         grid.post {
-            if (!started || isDestroyed) return@post
+            if (!ui.started || isDestroyed) return@post
             val pos = adapter.positionOf(returnKey)
             when {
-                homeFocusPending -> focusTile(0)
-                returnToLibrary || libraryFocusPending -> focusLibrary()
+                ui.homeFocusPending -> focusTile(0)
+                returnToLibrary || ui.libraryFocusPending -> focusLibrary()
                 else -> focusTile(if (pos >= 0) pos else returnSlot)
             }
-            tilesReady = true; startPendingSettingsReorder()
-            cardPromptController.showCardPrompt(tilesReady, hasWindowFocus(), reorderController.isReordering())
+            markTilesReady()
         }
     }
 
@@ -765,7 +879,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onPause() {
         super.onPause()
-        homeResumed = false; networkRequest++
+        ui.homeResumed = false; ui.networkRequest++
         handler.removeCallbacks(refreshNetwork); networkLoader.cancelPending()
         root.removeCallbacks(showIdleClock); reorderController.endReorder()
         wallpaperPlayer.stop(); adapter.settleTileMotion(); dockDecoration?.settle(); focusHighlight.settle()
@@ -779,7 +893,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onStop() {
         super.onStop()
-        started = false; unregisterReceiver(timeReceiver); topBarController.onStop(); stopped = true
+        ui.started = false; unregisterReceiver(timeReceiver); topBarController.onStop(); ui.stopped = true
         if (tileLoads.cancel()) tileRefresh.invalidate()
         tileLoader.cancelPending(); tileRefresh.onStop()
         handler.postDelayed(releaseHiddenVideo, 30_000)
@@ -787,7 +901,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!MemoryTrimPolicy.shouldRelease(level, started)) return
+        if (!MemoryTrimPolicy.shouldRelease(level, ui.started)) return
         tileLoads.cancel(); tileLoader.cancelPending(); adapter.clear()
         grid.adapter = null; grid.recycledViewPool.clear()
         AppCustomizationManager.getInstance(this).clearImageCache()
@@ -798,9 +912,13 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) { heroShelf.hideHero(cfg.animations, cfg.reducedMotion); return }
+        if (!hasFocus) {
+            val anim = cfg.animations && !SettingsLiveBridge.isOverlayOpen()
+            heroShelf.hideHero(anim, cfg.reducedMotion)
+            return
+        }
         grid.post {
-            if (!hasWindowFocus() || isFinishing || !tilesReady || appLibrary != null) return@post
+            if (!hasWindowFocus() || isFinishing || !ui.tilesReady || appLibrary != null) return@post
             val focused = currentFocus
             if (focused != null && focused.id == R.id.card) {
                 val slot = grid.findContainingViewHolder(focused)?.bindingAdapterPosition ?: RecyclerView.NO_POSITION
@@ -808,15 +926,15 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                 return@post
             }
             if (!grid.isFocused) return@post
-            val pos = adapter.positionOf(lastFocusedKey).let { if (it >= 0) it else lastFocused }
-            if (cfg.dockRow && !cfg.singleRow && pos in 0 until COLUMNS) {
+            val pos = adapter.positionOf(ui.lastFocusedKey).let { if (it >= 0) it else ui.lastFocused }
+            if (cfg.dockRow && !cfg.singleRow && pos in 0 until ui.columns) {
                 (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(0, 0)
             }
             if (!grid.isInTouchMode) focusTile(pos)
         }
         startPendingSettingsReorder()
-        if (libraryFocusPending && appLibrary == null) focusLibrary()
-        cardPromptController.showCardPrompt(tilesReady, hasWindowFocus(), reorderController.isReordering())
+        if (ui.libraryFocusPending && appLibrary == null) focusLibrary()
+        cardPromptController.showCardPrompt(ui.tilesReady, hasWindowFocus(), reorderController.isReordering())
     }
 
     @Deprecated("Deprecated in Java")
@@ -824,6 +942,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onDestroy() {
         SettingsLiveBridge.unregister(liveSettingsListener)
+        depthSpring?.cancel()
         super.onDestroy()
         runCatching { unregisterReceiver(packageReceiver) }
         wallpaperPlayer.close(); focusHighlight.close(); dockDecoration?.releaseGpuCaches(); glass.releaseCache(); tileLoads.cancel()
@@ -922,26 +1041,26 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onLibraryRequested() {
         appLibrary?.close(); openPopup?.dismiss()
-        libraryFocusPending = false; libraryFromTopBar = false; libraryFromVpnPill = false
+        ui.libraryFocusPending = false; ui.libraryReturn = LibraryReturn.FOOTER
         val dialog = AppLibraryDialog(
             this, cfg.animations, cfg.reducedMotion, cfg.appLibrarySelection, cfg.libraryOkOpens,
             adapter::containsPackage, { reloadApps(false) }
         ) {
             appLibrary = null; openPopup = null
-            if (libraryFromTopBar) { libraryFromTopBar = false; btnLibraryTop.requestFocus(); return@AppLibraryDialog }
-            val fromVpn = libraryFromVpnPill; libraryFromVpnPill = false
-            if (fromVpn && btnVpn.visibility == View.VISIBLE) { btnVpn.requestFocus(); return@AppLibraryDialog }
-            libraryFocusPending = true
-            grid.post { if (libraryFocusPending && appLibrary == null && hasWindowFocus() && !isFinishing) focusLibrary() }
+            val ret = ui.libraryReturn; ui.libraryReturn = LibraryReturn.FOOTER
+            if (ret == LibraryReturn.TOP_BAR) { btnLibraryTop.requestFocus(); return@AppLibraryDialog }
+            if (ret == LibraryReturn.VPN_PILL && btnVpn.visibility == View.VISIBLE) { btnVpn.requestFocus(); return@AppLibraryDialog }
+            ui.libraryFocusPending = true
+            grid.post { if (ui.libraryFocusPending && appLibrary == null && hasWindowFocus() && !isFinishing) focusLibrary() }
         }
         appLibrary = dialog; openPopup = dialog.popup; dialog.show()
     }
 
     override fun onTileFocused(position: Int, card: View) {
-        if (position == 0) homeFocusPending = false
-        val inDock = cfg.dockRow && (cfg.singleRow || pagedDock || position < COLUMNS)
+        if (position == 0) ui.homeFocusPending = false
+        val inDock = cfg.dockRow && (cfg.singleRow || pagedDock || position < ui.columns)
         dockDecoration?.focus(position, inDock, cfg.animations && !cfg.reducedMotion)
-        lastFocused = position; lastFocusedKey = adapter.keyAt(position)
+        ui.lastFocused = position; ui.lastFocusedKey = adapter.keyAt(position)
         if (card.width == 0) {
             card.post { if (card.isFocused && card.width > 0) onTileFocused(position, card) }; return
         }
@@ -955,8 +1074,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         dockDecoration?.let { dock ->
             val anim = cfg.animations && !cfg.reducedMotion
             if (pagedDock) {
-                val total = DockDecoration.pageCount(adapter.appCount(), COLUMNS)
-                dock.setPageState(DockDecoration.pageIndex(position, COLUMNS, total), total, anim)
+                val total = DockDecoration.pageCount(adapter.appCount(), ui.columns)
+                dock.setPageState(DockDecoration.pageIndex(position, ui.columns, total), total, anim)
             }
             if (inDock) dock.setFocusTarget(item.left + card.left + card.width * 0.5f, adapter.ambientColorAt(position), anim)
         }
@@ -969,7 +1088,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             }
             heroShelf.showHero(
                 position, (if (scroll) tileTop - dy else tileTop).toFloat(), adapter,
-                cfg.animations, cfg.reducedMotion, advancedEffects, homeResumed, lastFocusedKey, ::applyAppHeaderAccent
+                cfg.animations, cfg.reducedMotion, advancedEffects, ui.homeResumed, ui.lastFocusedKey, ::applyAppHeaderAccent
             )
         } else {
             heroShelf.showGlowOnly(position, adapter, cfg.animations, cfg.reducedMotion)
@@ -982,42 +1101,58 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     override fun onTileArtworkLoaded(position: Int) {
         val key = adapter.keyAt(position)
         tileMenuController.onTileArtworkLoaded(key, adapter.artworkAt(position))
-        if (key == null || key != lastFocusedKey) return
+        if (key == null || key != ui.lastFocusedKey) return
         backdropController.invalidateArtwork(key)
-        pendingArtworkFocusKey = key; refreshFocusedArtwork()
+        ui.pendingArtworkFocusKey = key; refreshFocusedArtwork()
     }
 
     override fun onTileLongPress(position: Int, card: View) {
         if (!reorderController.isReordering()) tileMenuController.showTileMenu(position, card)
     }
 
+    private fun bumpTileEdge(position: Int, dirX: Int, dirY: Int) {
+        adapter.bumpTile(position, dirX, dirY)
+        focusHighlight.bump(dirX, dirY)
+    }
+
     override fun onTileVerticalKey(position: Int, keyCode: Int): Boolean {
         val count = adapter.appCount()
         if (cfg.singleRow) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return false
-            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { bumpTileEdge(position, 0, 1); return true }
             val forward = if (rtlAppGrid) keyCode == KeyEvent.KEYCODE_DPAD_LEFT else keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
             if (forward && position >= adapter.focusablePosition(count - 1)) {
-                if (adapter.isLibraryAt(count)) focusLibrary(); return true
+                if (adapter.isLibraryAt(count)) focusLibrary()
+                else bumpTileEdge(position, if (rtlAppGrid) -1 else 1, 0)
+                return true
             }
-            return !forward && position == 0
+            if (!forward && position == 0) {
+                bumpTileEdge(position, if (rtlAppGrid) 1 else -1, 0)
+                return true
+            }
+            return false
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             val forward = if (rtlAppGrid) keyCode == KeyEvent.KEYCODE_DPAD_LEFT else keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
             if (forward && position == adapter.focusablePosition(count - 1) && adapter.isLibraryAt(count)) {
                 focusLibrary(); return true
             }
-            val rowCount = if (position < COLUMNS) minOf(count, adapter.dockFilled()) else count
-            return GridNavigation.atHorizontalEdge(position, rowCount, COLUMNS, rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT)
+            val rowCount = if (position < ui.columns) minOf(count, adapter.dockFilled()) else count
+            if (GridNavigation.atHorizontalEdge(position, rowCount, ui.columns, rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT)) {
+                bumpTileEdge(position, if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1, 0)
+                return true
+            }
+            return false
         }
         val target = if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < COLUMNS) return false
-            position - COLUMNS
+            if (position < ui.columns) return false
+            position - ui.columns
         } else {
-            if (position >= ((count - 1) / COLUMNS) * COLUMNS) {
-                if (adapter.isLibraryAt(count)) focusLibrary(); return true
+            if (position >= ((count - 1) / ui.columns) * ui.columns) {
+                if (adapter.isLibraryAt(count)) focusLibrary() else bumpTileEdge(position, 0, 1)
+                return true
             }
-            minOf(position + COLUMNS, count - 1)
+            minOf(position + ui.columns, count - 1)
         }
         focusTile(target)
         grid.playSoundEffect(if (keyCode == KeyEvent.KEYCODE_DPAD_UP) SoundEffectConstants.NAVIGATION_UP else SoundEffectConstants.NAVIGATION_DOWN)
@@ -1025,7 +1160,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     override fun onLibraryFocused() {
-        libraryFocusPending = false
+        ui.libraryFocusPending = false
         focusHighlight.hide(true); heroShelf.hideHero(cfg.animations, cfg.reducedMotion)
         if (pagedDock) {
             grid.findViewHolderForAdapterPosition(adapter.appCount())?.let { footer ->
@@ -1040,23 +1175,23 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onLibraryUp() {
         if (adapter.appCount() == 0) { topBarController.firstTopButton().requestFocus(); return }
-        val lastRow = ((adapter.appCount() - 1) / COLUMNS) * COLUMNS
-        focusTile(minOf(lastRow + lastFocused % COLUMNS, adapter.appCount() - 1))
+        val lastRow = ((adapter.appCount() - 1) / ui.columns) * ui.columns
+        focusTile(minOf(lastRow + ui.lastFocused % ui.columns, adapter.appCount() - 1))
     }
 
     // ---- Helpers ----
 
     private fun refreshFocusedArtwork() {
-        if (!homeResumed || pendingArtworkFocusKey == null) return
+        if (!ui.homeResumed || ui.pendingArtworkFocusKey == null) return
         grid.post {
-            val key = pendingArtworkFocusKey ?: return@post
-            if (!homeResumed || isFinishing) return@post
-            if (key != lastFocusedKey) { pendingArtworkFocusKey = null; return@post }
+            val key = ui.pendingArtworkFocusKey ?: return@post
+            if (!ui.homeResumed || isFinishing) return@post
+            if (key != ui.lastFocusedKey) { ui.pendingArtworkFocusKey = null; return@post }
             val pos = adapter.positionOf(key)
-            if (pos < 0) { pendingArtworkFocusKey = null; return@post }
+            if (pos < 0) { ui.pendingArtworkFocusKey = null; return@post }
             val card = grid.findViewHolderForAdapterPosition(pos)?.itemView?.findViewById<View>(R.id.card)
             if (card == null || !card.isFocused) return@post
-            pendingArtworkFocusKey = null
+            ui.pendingArtworkFocusKey = null
             if (backdropController.isAmbientActive()) backdropController.setAmbientColor(adapter.ambientColorAt(pos))
             onTileFocused(pos, card)
         }
@@ -1067,13 +1202,13 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun applyDynamicHeaderColor(accent: Int, animate: Boolean) {
-        headerTint.apply(accent, animate && homeResumed)
+        headerTint.apply(accent, animate && ui.homeResumed)
         GlassSurface.updateAccent(accent)
     }
 
     private fun refreshPoetry() {
         PoetryCatalog.nextLine(this) { line ->
-            if (!isDestroyed) poetryView?.let { Motion.revealVerse(it, line, cfg.animations && homeResumed, cfg.reducedMotion) }
+            if (!isDestroyed) poetryView?.let { Motion.revealVerse(it, line, cfg.animations && ui.homeResumed, cfg.reducedMotion) }
         }
     }
 
@@ -1089,11 +1224,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun updateWifiLabel() {
-        if (!homeResumed || isDestroyed) return
-        val req = ++networkRequest; val app = applicationContext
+        if (!ui.homeResumed || isDestroyed) return
+        val req = ++ui.networkRequest; val app = applicationContext
         networkLoader.executeLatest {
             val status = NetworkStatus.read(app)
-            handler.post { if (homeResumed && !isDestroyed && req == networkRequest) topBarController.applyNetworkStatus(status) }
+            handler.post { if (ui.homeResumed && !isDestroyed && req == ui.networkRequest) topBarController.applyNetworkStatus(status) }
         }
     }
 
@@ -1147,7 +1282,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         grid.findViewHolderForAdapterPosition(pos)?.itemView?.findViewById<View>(R.id.btnLibrary)?.let { btn ->
             val vis = Rect()
             if (pagedDock || (btn.getGlobalVisibleRect(vis) && vis.height() >= btn.height)) {
-                if (btn.requestFocus()) libraryFocusPending = false
+                if (btn.requestFocus()) ui.libraryFocusPending = false
                 return
             }
         }
@@ -1156,7 +1291,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             val footer = grid.findViewHolderForAdapterPosition(adapter.appCount())
             if (footer != null && adapter.isLibraryAt(adapter.appCount())
                 && footer.itemView.findViewById<View>(R.id.btnLibrary).requestFocus()
-            ) libraryFocusPending = false
+            ) ui.libraryFocusPending = false
         }
     }
 
@@ -1165,7 +1300,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun focusTile(position: Int) {
-        libraryFocusPending = false; cancelPendingFocusScroll()
+        ui.libraryFocusPending = false; cancelPendingFocusScroll()
         if (adapter.appCount() == 0) {
             if (adapter.isLibraryAt(0)) focusLibrary() else topBarController.firstTopButton().requestFocus()
             return
@@ -1227,11 +1362,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     companion object {
         private const val LAUNCHER_SETTINGS_REQUEST = 42
+        private const val STATE_LAST_FOCUSED = "aura.last_focused"
+        private const val STATE_LAST_FOCUSED_KEY = "aura.last_focused_key"
         const val ACTION_LAUNCHER_SETTINGS = "com.gathin.tvhome.action.LAUNCHER_SETTINGS"
         const val ACTION_VIEW_INPUTS = "com.android.tv.action.VIEW_INPUTS"
-        var COLUMNS = 4
         private const val MINUTE_MS = 60_000L
-        private var lastFocused = 0
-        private var lastFocusedKey: String? = null
     }
 }

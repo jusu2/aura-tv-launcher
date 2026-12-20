@@ -26,6 +26,8 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
+import com.gathin.tvhome.core.AppExecutors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Coordinates Home, Settings, Volume, and custom app key routing via AccessibilityService. */
 class HomeKeyService : AccessibilityService() {
@@ -106,7 +108,7 @@ class HomeKeyService : AccessibilityService() {
 
     private fun loadConfig() {
         val bootHomeHandled = BootHome.startSelected(this, false)
-        val config = Config.cached(this)!!
+        val config = Config.cached(this) ?: return
         repairRecord = config.restoreKeyServices
         if (repairRecord) ServiceRepair.connected(this, javaClass)
         settingsKeycodes = config.settingsKeycodes
@@ -295,7 +297,7 @@ class InputKeyService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        val config = Config.cached(this)!!
+        val config = Config.cached(this) ?: return
         repairRecord = config.restoreKeyServices
         if (repairRecord) ServiceRepair.connected(this, javaClass)
         inputKeycodes = config.inputKeycodes
@@ -403,20 +405,27 @@ object VolumeKeys {
     fun stop() { step?.let { handler?.removeCallbacks(it) }; step = null }
 }
 
-/** Keeps HomeKeyService enabled across OEM kills and optionally steps out during standby. */
+/** Keeps HomeKeyService enabled across OEM kills using Direct-Boot-safe Device Protected Storage. */
 object GuardKeep {
     const val ACTION = "com.gathin.tvhome.GUARD"
     private const val PREFS = "guard"
     private const val KEY_OFF = "off_in_standby"
     private var screenOn: BroadcastReceiver? = null
+    @Volatile private var migrated = false
 
-    fun offInStandby(context: Context): Boolean {
-        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return false
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_OFF, false)
+    private fun guardPrefs(context: Context): android.content.SharedPreferences {
+        val deCtx = context.createDeviceProtectedStorageContext()
+        if (!migrated && context.getSystemService(UserManager::class.java)?.isUserUnlocked == true) {
+            migrated = true
+            runCatching { deCtx.moveSharedPreferencesFrom(context, PREFS) }
+        }
+        return deCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     }
 
+    fun offInStandby(context: Context): Boolean = guardPrefs(context).getBoolean(KEY_OFF, false)
+
     fun setOffInStandby(context: Context, off: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_OFF, off).apply()
+        guardPrefs(context).edit().putBoolean(KEY_OFF, off).apply()
     }
 
     fun ensureHomeKey(context: Context) {
@@ -462,33 +471,44 @@ object GuardKeep {
     }
 }
 
-/** Restores recorded accessibility key helpers after force-stops when WRITE_SECURE_SETTINGS is granted. */
+/** Restores recorded accessibility key helpers via bounded IO pool without blanking active services. */
 object ServiceRepair {
     private const val PREFS = "accessibility_helpers"
+    private val repairing = AtomicBoolean(false)
 
-    fun connected(context: Context, service: Class<*>) = prefs(context).edit().putBoolean(service.name, true).apply()
-    fun disconnected(context: Context, service: Class<*>) = prefs(context).edit().remove(service.name).apply()
+    fun connected(context: Context, service: Class<*>) {
+        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return
+        prefs(context).edit().putBoolean(service.name, true).apply()
+    }
+
+    fun disconnected(context: Context, service: Class<*>) {
+        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return
+        prefs(context).edit().remove(service.name).apply()
+    }
 
     fun restore(context: Context) {
+        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
-        runCatching {
-            val cr = context.contentResolver
-            val list = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            val enabled = list?.split(":")?.mapNotNull(ComponentName::unflattenFromString).orEmpty()
-            val recorded = prefs(context).all.keys.map { ComponentName(context.packageName, it) }
-            if (recorded.isEmpty() || recorded.all { it in enabled }) return
-            val without = enabled.filter { it !in recorded }.joinToString(":") { it.flattenToShortString() }
-            val with = (enabled.filter { it !in recorded } + recorded).joinToString(":") { it.flattenToShortString() }
-            Thread({
+        if (!repairing.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        AppExecutors.io().execute {
+            try {
                 runCatching {
-                    if (!replaceList(cr, list, with)) return@runCatching
-                    Thread.sleep(1000)
-                    if (!replaceList(cr, with, without)) return@runCatching
-                    Thread.sleep(1000)
-                    if (!replaceList(cr, without, with)) return@runCatching
+                    val cr = app.contentResolver
+                    val list = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                    val enabled = list?.split(":")?.mapNotNull(ComponentName::unflattenFromString).orEmpty()
+                    val recorded = prefs(app).all.keys.map { ComponentName(app.packageName, it) }
+                    if (recorded.isEmpty()) return@runCatching
+                    val missing = recorded.any { it !in enabled }
+                    val a11yOff = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1
+                    if (!missing && !a11yOff) return@runCatching
+                    val merged = (enabled.filter { it !in recorded } + recorded).joinToString(":") { it.flattenToShortString() }
+                    if (missing) replaceList(cr, list, merged)
                     Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
                 }
-            }, "ServiceRepair").start()
+            } finally {
+                repairing.set(false)
+            }
         }
     }
 

@@ -4,6 +4,7 @@ package com.gathin.tvhome
 
 import android.app.Application
 import android.content.Context
+import android.os.UserManager
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
 import java.lang.ref.WeakReference
@@ -14,6 +15,7 @@ import java.util.concurrent.Executor
 class AuraApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (getSystemService(UserManager::class.java)?.isUserUnlocked == false) return
         Config.preloadAsync(this)
         AppCustomizationManager.preloadAsync(this)
     }
@@ -74,14 +76,21 @@ internal class LatestTaskExecutor private constructor(private val delegate: Exec
 
 /** Leak-free in-process bridge between floating Settings drawer and visible MainActivity behind it. */
 internal object SettingsLiveBridge {
-    fun interface Listener { fun onLiveSettingsChanged() }
+    fun interface Listener {
+        fun onLiveSettingsChanged()
+        fun onOverlayStateChanged(open: Boolean) = Unit
+    }
 
     private var activeListener = WeakReference<Listener>(null)
     @Volatile private var overlayOpen = false
 
     fun register(listener: Listener?) { activeListener = WeakReference(listener) }
     fun unregister(listener: Listener?) { if (activeListener.get() === listener) activeListener.clear() }
-    fun setOverlayOpen(open: Boolean) { overlayOpen = open }
+    fun setOverlayOpen(open: Boolean) {
+        if (overlayOpen == open) return
+        overlayOpen = open
+        activeListener.get()?.onOverlayStateChanged(open)
+    }
     fun isOverlayOpen(): Boolean = overlayOpen
     fun notifyChanged() { activeListener.get()?.onLiveSettingsChanged() }
 }

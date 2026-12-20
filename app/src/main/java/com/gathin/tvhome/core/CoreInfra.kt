@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.Process
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URI
 import java.net.URL
 import java.util.Locale
@@ -56,9 +57,9 @@ inline fun Activity.postIfAlive(crossinline block: () -> Unit) {
     runOnUiThread { if (!isFinishing && !isDestroyed) block() }
 }
 
-/** Validates remote URLs and blocks HTTPS->HTTP redirect downgrades and non-HTTP schemes. */
+/** Validates remote URLs, blocks HTTPS->HTTP downgrades, and prevents loopback/link-local/cross-boundary SSRF. */
 object UrlSafety {
-    const val USER_AGENT = "AuraTVLauncher/3.1 (AndroidTV)"
+    const val USER_AGENT = "AuraTVLauncher/4.2 (AndroidTV)"
     const val DEFAULT_MAX_REDIRECTS = 5
 
     fun isSupportedRemoteUrl(rawUrl: String?): Boolean {
@@ -82,14 +83,49 @@ object UrlSafety {
         return !to.host.isNullOrEmpty()
     }
 
+    /**
+     * Always blocks loopback, link-local (169.254/16, fe80::/10), unspecified (0.0.0.0), and multicast.
+     * Private LAN ranges (RFC1918 / ULA fc00::/7) are blocked on public-origin redirects to prevent SSRF.
+     */
+    fun isBlockedAddress(addr: InetAddress, allowPrivateLan: Boolean): Boolean {
+        if (addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress || addr.isMulticastAddress) {
+            return true
+        }
+        val isPrivate = addr.isSiteLocalAddress || isUniqueLocalIpv6(addr)
+        return isPrivate && !allowPrivateLan
+    }
+
+    private fun isUniqueLocalIpv6(addr: InetAddress): Boolean {
+        val b = addr.address
+        return b.size == 16 && (b[0].toInt() and 0xFE) == 0xFC
+    }
+
+    @Throws(IOException::class)
+    private fun checkResolvedHost(host: String, allowPrivateLan: Boolean): Boolean {
+        val addrs = InetAddress.getAllByName(host)
+        if (addrs.isEmpty()) throw IOException("Unresolvable host: $host")
+        var anyPrivate = false
+        for (addr in addrs) {
+            if (isBlockedAddress(addr, allowPrivateLan)) {
+                throw IOException("Blocked unsafe address for host $host")
+            }
+            if (addr.isSiteLocalAddress || isUniqueLocalIpv6(addr)) anyPrivate = true
+        }
+        return anyPrivate
+    }
+
     @Throws(IOException::class)
     fun openSafeConnection(
         rawUrl: String?, method: String, connectTimeoutMs: Int, readTimeoutMs: Int, maxRedirects: Int
     ): HttpURLConnection {
         if (!isSupportedRemoteUrl(rawUrl)) throw IOException("Unsupported or malformed remote URL")
         var current = URL(rawUrl!!.trim())
+        // User-entered LAN URLs (e.g., local NAS feed) stay allowed, but public hosts may never redirect into LAN.
+        var allowPrivateLan = true
         val limit = maxOf(0, maxRedirects)
         for (hop in 0..limit) {
+            val resolvedPrivate = checkResolvedHost(current.host, allowPrivateLan)
+            if (hop == 0 && !resolvedPrivate) allowPrivateLan = false
             val conn = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = method
