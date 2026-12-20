@@ -140,21 +140,24 @@ open class DockDecoration constructor(
     private var slabW = 0
     private var slabH = 0
     private var slabRadius = -1f
-    private var slabAlpha = -1
+    private var slabOpacityAlpha = 255
     private var slabBackdropGen = -1
     private var slabBaseLeft = Int.MIN_VALUE
     private var slabBaseTop = Int.MIN_VALUE
     private var poolBlob: Bitmap? = null
 
-    init { setOpacity(opacity) }
+    init {
+        backing.color = 0xFF12151C.toInt()
+        setOpacity(opacity)
+    }
 
     fun attach(view: RecyclerView?) { host = view }
 
     fun setOpacity(opacity: Int) {
         val alpha = Math.round(opacity.coerceIn(0, 100) * 2.55f)
-        if (band.alpha == alpha && backing.color == ((alpha shl 24) or 0x12151C)) return
-        band.alpha = alpha; topSheen.alpha = alpha; grain.alpha = alpha; frost.alpha = alpha; edge.alpha = alpha
-        backing.color = (alpha shl 24) or 0x12151C
+        if (slabOpacityAlpha == alpha) return
+        slabOpacityAlpha = alpha
+        slabPaint.alpha = alpha
         host?.invalidate()
     }
 
@@ -239,7 +242,7 @@ open class DockDecoration constructor(
     }
 
     override fun onDraw(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
-        val drawBand = bandVisible && band.alpha > 0
+        val drawBand = bandVisible && slabOpacityAlpha > 0
         val drawDots = pagedDock && totalPages > 1
         if (!drawBand && !drawDots) return
         val cardWidth = computeDockRect(parent)
@@ -286,7 +289,7 @@ open class DockDecoration constructor(
         val bl = baseRect.left.roundToInt(); val bt = baseRect.top.roundToInt()
         val existing = slabCache
         if (existing != null && !existing.isRecycled && slabW == w && slabH == h && abs(slabRadius - radius) < 0.25f
-            && slabAlpha == band.alpha && slabBackdropGen == backdropGeneration
+            && slabBackdropGen == backdropGeneration
             && (backdropShader == null || (slabBaseLeft == bl && slabBaseTop == bt))
         ) {
             return existing
@@ -316,7 +319,7 @@ open class DockDecoration constructor(
         canvas.drawRoundRect(local, maxOf(0f, radius - halfStroke), maxOf(0f, radius - halfStroke), edge)
 
         slabCache = bmp; slabW = w; slabH = h; slabRadius = radius
-        slabAlpha = band.alpha; slabBackdropGen = backdropGeneration
+        slabBackdropGen = backdropGeneration
         slabBaseLeft = bl; slabBaseTop = bt
         return bmp
     }
@@ -394,7 +397,7 @@ open class DockDecoration constructor(
         val poolCy = rect.bottom - maxOf(4f * density, namesRoom * 0.45f)
         val poolRx = maxOf(cardWidth * 0.62f, 88f * density)
         val poolRy = maxOf(rect.height() * 0.56f, 54f * density)
-        val alpha = Math.round(band.alpha * lightFactor)
+        val alpha = Math.round(slabOpacityAlpha * lightFactor)
         if (alpha <= 0) return
         if (lastFilterRgb != currentPoolRgb) {
             lastFilterRgb = currentPoolRgb
@@ -417,7 +420,7 @@ open class DockDecoration constructor(
     private fun drawSpecularRim(c: Canvas, cardWidth: Int, radius: Float, cx: Float, lightFactor: Float) {
         val rx = maxOf(cardWidth * 0.65f, 80f * density)
         rimLightMatrix.setScale(rx, 1f); rimLightMatrix.postTranslate(cx, 0f)
-        rimLightGradient.setLocalMatrix(rimLightMatrix); rimLight.alpha = Math.round(band.alpha * lightFactor)
+        rimLightGradient.setLocalMatrix(rimLightMatrix); rimLight.alpha = Math.round(slabOpacityAlpha * lightFactor)
         c.save()
         c.clipRect(maxOf(rect.left - density, cx - rx), rect.top - 2f * density, minOf(rect.right + density, cx + rx), rect.top + radius + 2f * density)
         c.drawRoundRect(rect, radius, radius, rimLight)

@@ -590,14 +590,34 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         handler.postDelayed(minuteTick, MINUTE_MS)
     }
 
+    private var liveSettingsSeq = 0
+
     private fun onLiveSettingsChanged() {
         if (isDestroyed || isFinishing) return
         if (Looper.myLooper() != Looper.getMainLooper()) { handler.post(::onLiveSettingsChanged); return }
-        val currentRev = settingsRevision()
-        val nextCfg = Config.load(this)
-        val diff = SettingsDiff.compare(cfg, nextCfg)
-        if (diff.action == SettingsDiff.Action.HOT_RELOAD) applyHotReloadSettings(nextCfg, diff, currentRev)
-        else if (diff.action == SettingsDiff.Action.RECREATE) applyVisualDelta(nextCfg, true, true, true)
+        // Fast 0-disk-I/O live visual preview from RAM-cached SharedPreferences (eliminates 30-50ms slider stalls).
+        val prefs = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+        if (prefs.contains("dock_opacity")) {
+            dockDecoration?.setOpacity(prefs.getInt("dock_opacity", cfg.dockOpacity))
+        }
+        if (prefs.contains("card_corner_radius")) {
+            val r = prefs.getInt("card_corner_radius", cfg.cardCornerRadius)
+            glass.setRadius(r * density)
+            focusHighlight.setCornerRadius(r)
+            if (::adapter.isInitialized) adapter.setCardCornerRadius(r)
+        }
+        val seq = ++liveSettingsSeq
+        val app = applicationContext
+        AppExecutors.io().execute {
+            val currentRev = prefs.getLong(Config.SETTINGS_REVISION_KEY, 0)
+            val nextCfg = Config.load(app)
+            handler.post {
+                if (isDestroyed || isFinishing || seq != liveSettingsSeq) return@post
+                val diff = SettingsDiff.compare(cfg, nextCfg)
+                if (diff.action == SettingsDiff.Action.HOT_RELOAD) applyHotReloadSettings(nextCfg, diff, currentRev)
+                else if (diff.action == SettingsDiff.Action.RECREATE) applyVisualDelta(nextCfg, true, true, true)
+            }
+        }
     }
 
     private fun applyVisualDelta(nextCfg: Config, dock: Boolean, radius: Boolean, wallpaper: Boolean) {

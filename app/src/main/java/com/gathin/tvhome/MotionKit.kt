@@ -339,7 +339,11 @@ internal object OpticalGlass {
     }
 }
 
-/** Shared optical Liquid Glass surface: frosted wallpaper refraction, adaptive obsidian tint, micro-grain, and Fresnel rim. */
+/**
+ * Shared optical Liquid Glass surface: pre-bakes frosted wallpaper refraction, adaptive obsidian tint,
+ * top sheen, and micro-grain into a compact half-res bitmap (75% less Mali-G31 fill-rate), then draws
+ * a single scaled quad plus a full-resolution directional Fresnel hairline rim.
+ */
 internal class GlassSurface private constructor(private val owner: View, fullScreen: Boolean) : Drawable() {
     private val res = owner.resources
     private val radius = if (fullScreen) 0f else res.getDimension(R.dimen.glass_panel_radius)
@@ -348,6 +352,7 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
     private val tint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val topSheen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val grain = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = OpticalGlass.grainShader() }
+    private val cachePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = strokeW
@@ -361,19 +366,35 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
     private var appliedAccent = Int.MIN_VALUE
     private var texture: Bitmap? = null
     private var shader: BitmapShader? = null
+    private var cacheBitmap: Bitmap? = null
+    private var cacheW = 0
+    private var cacheH = 0
+    private var cacheDirty = true
     private var x = Int.MIN_VALUE
     private var y = 0
+
+    init {
+        owner.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) { releaseCache() }
+        })
+    }
+
+    private fun releaseCache() {
+        cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
+        cacheBitmap = null; cacheW = 0; cacheH = 0; cacheDirty = true
+    }
+
+    private fun markDirty() { cacheDirty = true; invalidateSelf() }
 
     override fun onBoundsChange(bounds: Rect) {
         area.set(bounds)
         val half = strokeW * 0.5f
         rimArea.set(area.left + half, area.top + half, area.right - half, area.bottom - half)
-        val top = bounds.top.toFloat()
-        val bottom = maxOf(bounds.top + 1, bounds.bottom).toFloat()
-        val h = bottom - top
-        rebuildTintShader(top, bottom)
+        val h = maxOf(1f, area.height())
+        rebuildTintShader(h)
         topSheen.shader = LinearGradient(
-            0f, top, 0f, top + maxOf(1f, h * 0.22f),
+            0f, 0f, 0f, maxOf(1f, h * 0.22f),
             0x1EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
         )
         if (radius > 0f) {
@@ -385,29 +406,31 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
             )
         }
         x = Int.MIN_VALUE
+        cacheDirty = true
     }
 
-    private fun rebuildTintShader(top: Float, bottom: Float) {
+    private fun rebuildTintShader(h: Float) {
         val accent = ambientAccent
         appliedAccent = accent
         val topCol = OpticalGlass.blendAmbient(baseTopColor, accent, 0.08f)
         val botCol = OpticalGlass.blendAmbient(baseBottomColor, accent, 0.04f)
-        tint.shader = LinearGradient(0f, top, 0f, bottom, topCol, botCol, Shader.TileMode.CLAMP)
+        tint.shader = LinearGradient(0f, 0f, 0f, maxOf(1f, h), topCol, botCol, Shader.TileMode.CLAMP)
     }
 
-    override fun draw(canvas: Canvas) {
-        if (area.isEmpty) return
-        if (appliedAccent != ambientAccent) rebuildTintShader(area.top, maxOf(area.top + 1f, area.bottom))
+    private fun ensureFillCache(): Bitmap? {
+        val w = area.width().toInt(); val h = area.height().toInt()
+        if (w <= 2 || h <= 2) return null
         val current = currentBackdrop()
         if (texture !== current) {
             texture = current
             shader = current?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
             texturePaint.shader = shader
-            x = Int.MIN_VALUE
+            x = Int.MIN_VALUE; cacheDirty = true
         }
+        if (appliedAccent != ambientAccent) { rebuildTintShader(h.toFloat()); cacheDirty = true }
         val bmp = texture
         val s = shader
-        if (s != null && bmp != null && !bmp.isRecycled) {
+        if (s != null && bmp != null && !bmp.isRecycled && (x == Int.MIN_VALUE || (owner.translationX == 0f && owner.translationY == 0f))) {
             owner.getLocationOnScreen(location)
             if (x != location[0] || y != location[1]) {
                 x = location[0]; y = location[1]
@@ -415,12 +438,32 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
                 matrix.setScale(dm.widthPixels / bmp.width.toFloat(), dm.heightPixels / bmp.height.toFloat())
                 matrix.postTranslate(-x.toFloat(), -y.toFloat())
                 s.setLocalMatrix(matrix)
+                cacheDirty = true
             }
-            canvas.drawRoundRect(area, radius, radius, texturePaint)
         }
-        canvas.drawRoundRect(area, radius, radius, tint)
-        canvas.drawRoundRect(area, radius, radius, topSheen)
-        canvas.drawRoundRect(area, radius, radius, grain)
+        val existing = cacheBitmap
+        if (!cacheDirty && existing != null && !existing.isRecycled && cacheW == w && cacheH == h) return existing
+        val bw = maxOf(2, w / 2); val bh = maxOf(2, h / 2)
+        val out = if (existing != null && !existing.isRecycled && existing.width == bw && existing.height == bh) {
+            existing.eraseColor(0); existing
+        } else {
+            releaseCache()
+            Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { cacheBitmap = it }
+        }
+        val c = Canvas(out)
+        c.scale(bw.toFloat() / w.toFloat(), bh.toFloat() / h.toFloat())
+        val local = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        if (s != null && bmp != null && !bmp.isRecycled) c.drawRoundRect(local, radius, radius, texturePaint)
+        c.drawRoundRect(local, radius, radius, tint)
+        c.drawRoundRect(local, radius, radius, topSheen)
+        c.drawRoundRect(local, radius, radius, grain)
+        cacheW = w; cacheH = h; cacheDirty = false
+        return out
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (area.isEmpty) return
+        ensureFillCache()?.let { canvas.drawBitmap(it, null, area, cachePaint) }
         if (radius > 0f) {
             val rimR = maxOf(0f, radius - strokeW * 0.5f)
             canvas.drawRoundRect(rimArea, rimR, rimR, edge)
@@ -428,19 +471,17 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
     }
 
     override fun setAlpha(alpha: Int) {
-        texturePaint.alpha = alpha; tint.alpha = alpha; topSheen.alpha = alpha
-        grain.alpha = alpha; edge.alpha = alpha; invalidateSelf()
+        cachePaint.alpha = alpha; edge.alpha = alpha; invalidateSelf()
     }
     override fun setColorFilter(filter: ColorFilter?) {
-        texturePaint.colorFilter = filter; tint.colorFilter = filter; topSheen.colorFilter = filter
-        grain.colorFilter = filter; edge.colorFilter = filter; invalidateSelf()
+        cachePaint.colorFilter = filter; edge.colorFilter = filter; invalidateSelf()
     }
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 
     companion object {
         private var backdrop: Bitmap? = null
         @Volatile private var ambientAccent = 0
-        private val surfaces = WeakHashMap<View, Boolean>()
+        private val surfaces = WeakHashMap<View, GlassSurface>()
         private var backdropObserver = WeakReference<Runnable>(null)
 
         fun currentBackdrop(): Bitmap? = backdrop?.takeUnless { it.isRecycled }
@@ -450,7 +491,7 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
             val safe = bitmap?.takeUnless { it.isRecycled }
             if (backdrop === safe) return
             backdrop = safe
-            for (surface in surfaces.keys) surface?.invalidate()
+            for ((view, surface) in surfaces) { surface.markDirty(); view?.invalidate() }
             backdropObserver.get()?.run()
         }
 
@@ -458,12 +499,13 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
             val rgb = accentArgb and 0xFFFFFF
             if (ambientAccent == rgb) return
             ambientAccent = rgb
-            for (surface in surfaces.keys) surface?.invalidate()
+            for ((view, surface) in surfaces) { surface.markDirty(); view?.invalidate() }
         }
 
         fun apply(view: View, fullScreen: Boolean) {
-            view.background = GlassSurface(view, fullScreen)
-            surfaces[view] = true
+            val surface = GlassSurface(view, fullScreen)
+            view.background = surface
+            surfaces[view] = surface
         }
     }
 }

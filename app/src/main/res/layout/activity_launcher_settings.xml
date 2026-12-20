@@ -93,7 +93,7 @@
             android:layout_height="1dp"
             android:background="@color/glass_divider" />
 
-        <!-- Page Stack: Root eager, detail pages lazy-inflated on demand via ViewStub -->
+        <!-- Page Stack: clip vertically so scrolled rows never overlap the footer hint -->
         <FrameLayout
             android:id="@+id/drawerPageContainer"
             android:layout_width="match_parent"
@@ -101,8 +101,8 @@
             android:layout_weight="1"
             android:paddingTop="12dp"
             android:paddingBottom="8dp"
-            android:clipChildren="false"
-            android:clipToPadding="false">
+            android:clipChildren="true"
+            android:clipToPadding="true">
 
             <ScrollView
                 android:id="@+id/pageRoot"
