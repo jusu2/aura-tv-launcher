@@ -1,12 +1,10 @@
-//! Aura TV Launcher — Zero-dependency, zero-EGL, zero-GC Rust native core.
+//! Aura TV Launcher — Zero-dependency, zero-EGL, zero-thread, true 0-alloc Rust native core.
 //!
-//! Offloads Aura's real CPU/memory-intensive subsystems cleanly to native ARM machine code:
-//! 1. Zero-copy in-place AndroidBitmap pixel processing (DockBackdrop blur, HeroArt, OpticalGlass grain).
-//! 2. Zero-copy native Bitmap color & icon plate extraction (ColorEngine).
-//! 3. Zero-allocation Linux POSIX /proc + /sys + statvfs system telemetry (SystemStatsMonitor).
-//! 4. Native f64/f32 lunisolar calendar, NOAA sunrise/sunset, and sky gradient math (Lunar/Sun/Sky).
+//! Owns the 3 real native-metal hot paths as Single Source of Truth (no Kotlin duplicate code):
+//! 1. `pixel`     — In-place `AndroidBitmap_lockPixels` image filters & grain baker (`thread_local!` 0-alloc).
+//! 2. `color`     — Zero-copy `RGBA_8888` / `RGB_565` direct-stride color & icon-plate analysis.
+//! 3. `telemetry` — Zero-allocation Linux POSIX `/proc/stat`, `cpuidle`, `/proc/meminfo`, `statvfs` sampler.
 
-pub mod astro;
 pub mod color;
 pub mod pixel;
 pub mod telemetry;

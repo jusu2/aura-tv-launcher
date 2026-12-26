@@ -1,5 +1,5 @@
-//! Zero-copy native color & icon plate analysis operating directly on locked Android RGBA_8888 Bitmaps.
-//! Replaces JVM IntArray scratch buffers, Bitmap.getPixels copies, and Arrays.sort median passes.
+//! Zero-copy native color & icon plate analysis operating directly on locked Android Bitmaps.
+//! Supports both `RGBA_8888` and `RGB_565` natively without intermediate conversion copies.
 
 pub const DEFAULT_WALLPAPER_ACCENT: u32 = 0xFF64_D2FF;
 pub const DEFAULT_ICON_FALLBACK: u32 = 0xFF6E_6E73;
@@ -24,6 +24,17 @@ unsafe fn load_rgba_unpremul(base: *const u8, stride: usize, x: usize, y: usize)
         ((b as u32 * 255 + (a32 >> 1)) / a32).min(255) as u8,
         a,
     )
+}
+
+/// Unpacks a little-endian RGB_565 pixel into opaque `(r, g, b, 255)`.
+#[inline]
+unsafe fn load_rgb565(base: *const u8, stride: usize, x: usize, y: usize) -> (u8, u8, u8, u8) {
+    let p = base.add(y * stride + x * 2);
+    let v = u16::from_le_bytes([*p, *p.add(1)]);
+    let r5 = ((v >> 11) & 0x1F) as u8;
+    let g6 = ((v >> 5) & 0x3F) as u8;
+    let b5 = (v & 0x1F) as u8;
+    ((r5 << 3) | (r5 >> 2), (g6 << 2) | (g6 >> 4), (b5 << 3) | (b5 >> 2), 255)
 }
 
 #[inline]
@@ -111,10 +122,11 @@ fn pick_hue_bin(
     ))
 }
 
-/// Zero-copy 24x16 grid sampling directly over the top-left 65% x 55% of a locked wallpaper Bitmap.
-/// Works on full 1920x1080 wallpapers while touching only 384 pixels via stride arithmetic (0 copy).
-pub unsafe fn extract_wallpaper_accent_rgba(base: *const u8, w: usize, h: usize, stride: usize) -> u32 {
-    if base.is_null() || w == 0 || h == 0 || stride < w * 4 {
+/// Zero-copy 24x16 grid sampling over the top-left 65% x 55% of a locked wallpaper Bitmap.
+/// Supports both `RGBA_8888` (`is_rgb565 = false`) and `RGB_565` (`is_rgb565 = true`) natively.
+pub unsafe fn extract_wallpaper_accent(base: *const u8, w: usize, h: usize, stride: usize, is_rgb565: bool) -> u32 {
+    let bpp = if is_rgb565 { 2 } else { 4 };
+    if base.is_null() || w == 0 || h == 0 || stride < w * bpp {
         return DEFAULT_WALLPAPER_ACCENT;
     }
     let sample_w = ((w as f32 * 0.65) as usize).max(1);
@@ -129,7 +141,11 @@ pub unsafe fn extract_wallpaper_accent_rgba(base: *const u8, w: usize, h: usize,
         let py = (sample_h * gy / 15).min(h - 1);
         for gx in 0..24usize {
             let px = (sample_w * gx / 23).min(w - 1);
-            let (r, g, b, a) = load_rgba_unpremul(base, stride, px, py);
+            let (r, g, b, a) = if is_rgb565 {
+                load_rgb565(base, stride, px, py)
+            } else {
+                load_rgba_unpremul(base, stride, px, py)
+            };
             if a < 128 {
                 continue;
             }
@@ -155,7 +171,7 @@ pub unsafe fn extract_wallpaper_accent_rgba(base: *const u8, w: usize, h: usize,
     }
 }
 
-/// Zero-copy 12-bin dominant icon accent over a locked rasterized icon bitmap (e.g. 24x24 inside 48x48).
+/// Zero-copy 12-bin dominant icon accent over a locked rasterized RGBA_8888 icon bitmap.
 pub unsafe fn extract_dominant_color_rgba(base: *const u8, size: usize, stride: usize) -> u32 {
     if base.is_null() || size == 0 || stride < size * 4 {
         return DEFAULT_ICON_FALLBACK;
@@ -190,7 +206,7 @@ pub unsafe fn extract_dominant_color_rgba(base: *const u8, size: usize, stride: 
     }
 }
 
-/// Zero-copy vivid banner accent over a locked rasterized banner bitmap (e.g. 12x12 inside 48x48).
+/// Zero-copy vivid banner accent over a locked rasterized RGBA_8888 banner bitmap.
 pub unsafe fn extract_vivid_color_rgba(base: *const u8, size: usize, stride: usize) -> u32 {
     if base.is_null() || size == 0 || stride < size * 4 {
         return DEFAULT_BANNER_FALLBACK;
@@ -327,22 +343,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_warm_wallpaper_accent_and_falls_back_on_gray() {
-        let mut sunset = vec![0u8; 64 * 36 * 4];
-        for px in sunset.chunks_exact_mut(4) {
+    fn extracts_warm_accent_from_both_rgba8888_and_rgb565_and_falls_back_on_gray() {
+        let mut sunset_rgba = vec![0u8; 64 * 36 * 4];
+        for px in sunset_rgba.chunks_exact_mut(4) {
             px.copy_from_slice(&[230, 120, 40, 255]);
         }
-        let accent = unsafe { extract_wallpaper_accent_rgba(sunset.as_ptr(), 64, 36, 64 * 4) };
-        let r = (accent >> 16) & 0xFF;
-        let b = accent & 0xFF;
-        assert!(r > 180 && r > b + 60, "expected warm orange, got {accent:#010x}");
+        let accent_rgba = unsafe { extract_wallpaper_accent(sunset_rgba.as_ptr(), 64, 36, 64 * 4, false) };
+        assert!(((accent_rgba >> 16) & 0xFF) > 180);
+
+        // Same warm orange encoded as RGB_565 (R=28/31, G=30/63, B=5/31)
+        let rgb565_val: u16 = (28 << 11) | (30 << 5) | 5;
+        let mut sunset_565 = vec![0u8; 64 * 36 * 2];
+        for px in sunset_565.chunks_exact_mut(2) {
+            px.copy_from_slice(&rgb565_val.to_le_bytes());
+        }
+        let accent_565 = unsafe { extract_wallpaper_accent(sunset_565.as_ptr(), 64, 36, 64 * 2, true) };
+        assert!(((accent_565 >> 16) & 0xFF) > 180 && ((accent_565 >> 16) & 0xFF) > (accent_565 & 0xFF) + 60);
 
         let mut gray = vec![0u8; 32 * 18 * 4];
         for px in gray.chunks_exact_mut(4) {
             px.copy_from_slice(&[128, 128, 128, 255]);
         }
-        let fb = unsafe { extract_wallpaper_accent_rgba(gray.as_ptr(), 32, 18, 32 * 4) };
-        assert_eq!(fb, DEFAULT_WALLPAPER_ACCENT);
+        assert_eq!(unsafe { extract_wallpaper_accent(gray.as_ptr(), 32, 18, 32 * 4, false) }, DEFAULT_WALLPAPER_ACCENT);
     }
 
     #[test]

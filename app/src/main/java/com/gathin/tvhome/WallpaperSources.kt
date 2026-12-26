@@ -86,18 +86,8 @@ internal object WallpaperRotation {
     const val ORDER_SEQUENTIAL = "sequential"
     const val ORDER_SHUFFLE = "shuffle"
     const val CHOICE_NONE = "none"
-    private val VIDEO_EXTS = arrayOf(".mp4", ".mkv", ".webm", ".mov")
 
     fun validOrder(order: String?) = order == ORDER_SEQUENTIAL || order == ORDER_SHUFFLE
-
-    fun isVideo(file: File?): Boolean {
-        file ?: return false
-        val name = file.name.lowercase(Locale.ROOT)
-        if (name.endsWith(".tmp") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) return false
-        val path = file.path.lowercase(Locale.ROOT)
-        for (ext in VIDEO_EXTS) if (name.endsWith(ext) || path.contains(ext)) return true
-        return false
-    }
 
     fun allAvailable(context: Context?, themeDir: File?): List<File> = ArrayList<File>().apply {
         val seen = HashSet<String>(3)
@@ -121,8 +111,8 @@ internal object WallpaperRotation {
         val name = entry.name.lowercase(Locale.ROOT)
         val len = entry.length()
         if (name.endsWith(".tmp") || len <= 0) return false
-        if (isVideo(entry) && len <= 4000L * 1024 * 1024) return true
-        return len <= 20 * 1024 * 1024 && (name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp"))
+        if (MediaUrl.isVideoFile(entry) && len <= 4000L * 1024 * 1024) return true
+        return len <= 20 * 1024 * 1024 && MediaUrl.isImageName(name)
     }
 
     fun images(directory: File?): List<File> =
@@ -484,7 +474,7 @@ object UniversalWallpaperFeedEngine {
             try {
                 val lowerPath = URL(target).path.lowercase(Locale.ROOT)
                 if (MediaUrl.isVideo(target)) { h.post { callback?.onStreamUrlAvailable(target, "Video Wallpaper", true) }; return@submit }
-                if (listOf(".jpg", ".jpeg", ".png", ".webp").any(lowerPath::endsWith)) {
+                if (MediaUrl.isImageName(lowerPath)) {
                     val file = downloadMedia(app, target, "custom_wallpaper")
                     h.post { callback?.onSuccess(file, file.name) }; return@submit
                 }
@@ -733,7 +723,8 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
                 }
             }
             val pool = if (mood != null) WallpaperMood.select(files, config.wallpaperMoods, mood) else files
-            val prev = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE).getString("image", "").orEmpty()
+            val prev = context.getSharedPreferences(WallpaperPrefs.ROTATION_PREFS, Context.MODE_PRIVATE)
+                .getString(WallpaperPrefs.KEY_IMAGE, "").orEmpty()
             val selected = WallpaperRotation.pick(pool, File(prev).name, config.wallpaperOrder, random)
             val title = selected?.let { sel ->
                 if (LocalVideoWallpaperManager.isManagedVideo(sel)) sel.setLastModified(System.currentTimeMillis())
@@ -746,7 +737,7 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
                 if (!current(req, source)) return@post
                 when {
                     selected == null -> if (onUnavailable != null) onUnavailable() else listener?.onClearWallpaper()
-                    WallpaperRotation.isVideo(selected) -> listener?.onPlayVideo(selected.absolutePath, title)
+                    MediaUrl.isVideoFile(selected) -> listener?.onPlayVideo(selected.absolutePath, title)
                     else -> listener?.onPlayImage(selected, title)
                 }
             }

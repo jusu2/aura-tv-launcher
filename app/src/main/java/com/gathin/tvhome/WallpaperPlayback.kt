@@ -10,10 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.PorterDuff
 import android.graphics.drawable.BitmapDrawable
-import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -300,7 +298,7 @@ internal class WallpaperPlayer(
     private val bitmapConfig = if (config.wallpaperTrueColor) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
     private val showCaptions = config.wallpaperCaptions
     private val clockWallpaper = config.clockWallpaper
-    private val preferences = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences(WallpaperPrefs.ROTATION_PREFS, Context.MODE_PRIVATE)
     private val decoder = LatestTaskExecutor.on(AppExecutors.decode())
     private val videoColors = LatestTaskExecutor.on(AppExecutors.decode())
     private val mainHandler = AppExecutors.main()
@@ -474,25 +472,14 @@ internal class WallpaperPlayer(
         if (isRemoteVideo(source)) return
         videoColors.executeLatest {
             if (closed || req != mediaGeneration) return@executeLatest
-            val mmr = MediaMetadataRetriever()
-            try {
-                when {
-                    source.startsWith("/") || source.startsWith("file://") -> mmr.setDataSource(source.removePrefix("file://"))
-                    source.startsWith("content://") -> mmr.setDataSource(context, Uri.parse(source))
-                    else -> mmr.setDataSource(source, HashMap())
-                }
-                if (closed || req != mediaGeneration) return@executeLatest
-                val fw = if (clockWallpaper) width else 640; val fh = if (clockWallpaper) height else 360
-                val frame = extractVideoFrame(mmr, 1_000_000, fw, fh) ?: extractVideoFrame(mmr, 0, fw, fh)
-                if (frame != null) publishVideoColors(frame, req, clockWallpaper && !source.startsWith("/") && !source.startsWith("file://"))
-            } catch (e: RuntimeException) { Log.w(TAG, "Video color extraction failed", e) }
-            finally { runCatching { mmr.release() } }
+            val fw = if (clockWallpaper) width else 640; val fh = if (clockWallpaper) height else 360
+            val frame = MediaDecoder.extractVideoFrame(context, source, fw, fh, fallbackZeroUs = true)
+            if (frame != null) {
+                if (closed || req != mediaGeneration) frame.recycle()
+                else publishVideoColors(frame, req, clockWallpaper && !source.startsWith("/") && !source.startsWith("file://"))
+            }
         }
     }
-
-    private fun extractVideoFrame(mmr: MediaMetadataRetriever, us: Long, w: Int, h: Int): Bitmap? =
-        if (Build.VERSION.SDK_INT >= 27) mmr.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, w, h)
-        else mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
 
     private fun captureRemoteColors() {
         val surface = videoSurface ?: return
@@ -550,7 +537,7 @@ internal class WallpaperPlayer(
                 } else { image.alpha = 1f; updateBackdropCoverage() }
                 publishBackdrop(decoded.backdrop)
                 recordShown(file.absolutePath)
-                preferences.edit().putString("last_image", file.absolutePath).apply()
+                preferences.edit().putString(WallpaperPrefs.KEY_LAST_IMAGE, file.absolutePath).apply()
                 lastAccentColor = decoded.accent; colorListener?.onWallpaperColor(decoded.accent)
                 // Hide SurfaceView so SurfaceFlinger immediately releases video BLAST BufferQueue VRAM.
                 videoSurface?.let { it.stop(); it.visibility = View.GONE }
@@ -583,7 +570,7 @@ internal class WallpaperPlayer(
     }
 
     private fun restoreLastImage() {
-        val path = preferences.getString("last_image", "").orEmpty()
+        val path = preferences.getString(WallpaperPrefs.KEY_LAST_IMAGE, "").orEmpty()
         if (path.isEmpty()) return
         val req = mediaGeneration
         decoder.execute {
@@ -629,8 +616,8 @@ internal class WallpaperPlayer(
     }
 
     private fun recordShown(path: String) {
-        val old = preferences.getString("image", "").orEmpty()
-        preferences.edit().putString("image", path).putLong("changed", System.currentTimeMillis()).apply()
+        val old = preferences.getString(WallpaperPrefs.KEY_IMAGE, "").orEmpty()
+        preferences.edit().putString(WallpaperPrefs.KEY_IMAGE, path).putLong(WallpaperPrefs.KEY_CHANGED, System.currentTimeMillis()).apply()
         val prev = File(old)
         if (old != path && prev.parentFile == context.cacheDir && prev.name.startsWith("clock_frame_")) prev.delete()
     }
@@ -732,44 +719,27 @@ internal class WallpaperPlayer(
     }
 
     private fun decode(file: File, extractPalette: Boolean): DecodedImage? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        val srcW = bounds.outWidth; val srcH = bounds.outHeight
-        if (srcW <= 0 || srcH <= 0) null
+        val bounds = MediaDecoder.decodeBounds(file)
+        if (bounds == null) null
         else {
-            val sample = WallpaperSize.sampleSize(srcW, srcH, width, height)
-            if (!WallpaperSize.accepted(srcW / sample, srcH / sample)) null
+            val sample = WallpaperSize.sampleSize(bounds[0], bounds[1], width, height)
+            if (!WallpaperSize.accepted(bounds[0] / sample, bounds[1] / sample)) null
             else {
                 var accent = 0; var frost: Bitmap? = null
                 if (extractPalette || frostedSurfaces) {
-                    decodeTinyThumb(file, srcW, srcH)?.let { thumb ->
+                    MediaDecoder.decodeTinyThumb(file, bounds[0], bounds[1])?.let { thumb ->
                         try {
                             if (extractPalette) accent = WallpaperColorExtractor.extractAccentColor(thumb)
                             if (frostedSurfaces) frost = DockBackdrop.create(thumb, width, height)
                         } finally { thumb.recycle() }
                     }
                 }
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = sample; inMutable = false
-                    inPreferredConfig = if (bitmapConfig == Bitmap.Config.ARGB_8888) Bitmap.Config.HARDWARE else bitmapConfig
-                    WallpaperSize.coverScale(srcW / sample, srcH / sample, width, height)?.let {
-                        inScaled = true; inDensity = it[0]; inTargetDensity = it[1]
-                    }
-                }
-                val decoded = BitmapFactory.decodeFile(file.path, opts)
-                    ?: BitmapFactory.decodeFile(file.path, opts.apply { inPreferredConfig = bitmapConfig })
+                val decoded = MediaDecoder.decodeCoverImage(file, width, height, bitmapConfig, preferHardware = true, preBounds = bounds)
                 if (decoded == null) { frost?.takeUnless { it.isRecycled }?.recycle(); null }
                 else DecodedImage(decoded, accent, frost)
             }
         }
     } catch (e: Throwable) { AuraLog.e(TAG, "decode failed for ${file.path}", e); null }
-
-    private fun decodeTinyThumb(file: File, srcW: Int, srcH: Int): Bitmap? {
-        var s = 1; while (srcW / (s * 2) >= 240 && srcH / (s * 2) >= 135) s *= 2
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
-            inSampleSize = s; inPreferredConfig = Bitmap.Config.RGB_565; inMutable = false
-        })
-    }
 
     private fun endOnce(onEnd: () -> Unit) = object : AnimatorListenerAdapter() {
         private var canceled = false

@@ -1,9 +1,14 @@
 package com.gathin.tvhome
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -15,23 +20,122 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
+/** Shared SharedPreferences keys for active wallpaper state across player, sources, and screensaver. */
+internal object WallpaperPrefs {
+    const val ROTATION_PREFS = "wallpaper_rotation"
+    const val KEY_IMAGE = "image"
+    const val KEY_LAST_IMAGE = "last_image"
+    const val KEY_CHANGED = "changed"
+}
+
 /** Resolves an explicit source before the theme's default wallpaper. */
 object WallpaperPolicy {
     fun source(selected: String?, themeEnabled: Boolean, themeHasFiles: Boolean): String =
         selected ?: if (themeEnabled && themeHasFiles) "local" else "none"
 }
 
-/** Classifies media by URL path, independent of query parameters and device locale. */
+/** Single source of truth for media extension & URL/file classification, locale-independent. */
 object MediaUrl {
+    private val VIDEO_EXTS = arrayOf(".mp4", ".mov", ".mkv", ".webm")
+    private val IMAGE_EXTS = arrayOf(".jpg", ".jpeg", ".png", ".webp")
+
     fun isVideo(value: String?): Boolean {
         if (value == null) return false
         return try {
             val path = URI.create(value).path?.lowercase(Locale.ROOT) ?: return false
-            path.endsWith(".mp4") || path.endsWith(".mov") || path.endsWith(".mkv") || path.endsWith(".webm")
+            VIDEO_EXTS.any(path::endsWith)
         } catch (_: IllegalArgumentException) {
             false
         }
     }
+
+    fun isVideoFile(file: File?): Boolean {
+        file ?: return false
+        val name = file.name.lowercase(Locale.ROOT)
+        if (name.endsWith(".tmp") || IMAGE_EXTS.any(name::endsWith)) return false
+        val path = file.path.lowercase(Locale.ROOT)
+        return VIDEO_EXTS.any { name.endsWith(it) || path.contains(it) }
+    }
+
+    fun isImageName(name: String?): Boolean {
+        val lower = name?.lowercase(Locale.ROOT) ?: return false
+        return IMAGE_EXTS.any(lower::endsWith)
+    }
+
+    fun videoExtensionOf(urlOrPath: String?): String {
+        val raw = urlOrPath?.trim().orEmpty()
+        if (raw.isEmpty()) return ".mp4"
+        val path = try { URI.create(raw).path ?: raw } catch (_: IllegalArgumentException) { raw.substringBefore('?') }
+        val lower = path.lowercase(Locale.ROOT)
+        return VIDEO_EXTS.firstOrNull(lower::endsWith) ?: ".mp4"
+    }
+}
+
+/** Single unified image & video-frame decoder shared by WallpaperPlayer and ClockScene. */
+internal object MediaDecoder {
+    fun decodeBounds(file: File): IntArray? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, opts)
+        return if (opts.outWidth > 0 && opts.outHeight > 0) intArrayOf(opts.outWidth, opts.outHeight) else null
+    }
+
+    fun decodeCoverImage(
+        file: File,
+        screenW: Int,
+        screenH: Int,
+        preferredConfig: Bitmap.Config,
+        preferHardware: Boolean = false,
+        preBounds: IntArray? = null
+    ): Bitmap? {
+        val b = preBounds ?: decodeBounds(file) ?: return null
+        val sample = WallpaperSize.sampleSize(b[0], b[1], screenW, screenH)
+        if (!WallpaperSize.accepted(b[0] / sample, b[1] / sample)) return null
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inMutable = false
+            inPreferredConfig = if (preferHardware && preferredConfig == Bitmap.Config.ARGB_8888) Bitmap.Config.HARDWARE else preferredConfig
+            WallpaperSize.coverScale(b[0] / sample, b[1] / sample, screenW, screenH)?.let {
+                inScaled = true; inDensity = it[0]; inTargetDensity = it[1]
+            }
+        }
+        return BitmapFactory.decodeFile(file.path, opts)
+            ?: if (opts.inPreferredConfig != preferredConfig) BitmapFactory.decodeFile(file.path, opts.apply { inPreferredConfig = preferredConfig }) else null
+    }
+
+    fun decodeTinyThumb(file: File, srcW: Int, srcH: Int, minW: Int = 240, minH: Int = 135): Bitmap? {
+        var s = 1
+        while (srcW / (s * 2) >= minW && srcH / (s * 2) >= minH) s *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
+            inSampleSize = s; inPreferredConfig = Bitmap.Config.RGB_565; inMutable = false
+        })
+    }
+
+    fun extractVideoFrame(
+        context: Context?,
+        source: String,
+        maxW: Int,
+        maxH: Int,
+        fallbackZeroUs: Boolean = false
+    ): Bitmap? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            when {
+                source.startsWith("/") || source.startsWith("file://") -> mmr.setDataSource(source.removePrefix("file://"))
+                source.startsWith("content://") -> mmr.setDataSource(context ?: return null, Uri.parse(source))
+                else -> mmr.setDataSource(source, HashMap())
+            }
+            frameAt(mmr, 1_000_000L, maxW, maxH)
+                ?: if (fallbackZeroUs) frameAt(mmr, 0L, maxW, maxH) else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }
+
+    private fun frameAt(mmr: MediaMetadataRetriever, timeUs: Long, maxW: Int, maxH: Int): Bitmap? =
+        if (Build.VERSION.SDK_INT >= 27) mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxW, maxH)
+        else mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
 }
 
 /** Public facade for wallpaper dynamic color extraction, backed by [ColorEngine]. */
@@ -166,19 +270,9 @@ object WallpaperCarousel {
         if (attempt in SOURCES.indices) SOURCES[(normalizeIndex(startIndex) + attempt) % SOURCES.size] else null
 }
 
-/** Small blurred wallpaper texture prepared on the decode worker, never on the UI thread. */
+/** Small blurred wallpaper texture prepared on the decode worker via zero-copy RustCore. */
 object DockBackdrop {
     const val WIDTH = 128
-
-    private class BlurScratch {
-        var pixels = IntArray(0)
-        var scratch = IntArray(0)
-        fun ensure(size: Int) {
-            if (pixels.size < size) { pixels = IntArray(size); scratch = IntArray(size) }
-        }
-    }
-
-    private val scratch = ThreadLocal.withInitial { BlurScratch() }
 
     fun create(source: Bitmap, viewportWidth: Int, viewportHeight: Int): Bitmap {
         val height = Math.round(WIDTH * viewportHeight / maxOf(1, viewportWidth).toFloat()).coerceIn(1, WIDTH * 2)
@@ -190,14 +284,7 @@ object DockBackdrop {
             source, null, RectF(left, top, WIDTH - left, height - top),
             Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         )
-        if (RustCore.blurBitmapInPlace(result, 2)) return result
-        val s = scratch.get()!!.apply { ensure(WIDTH * height) }
-        result.getPixels(s.pixels, 0, WIDTH, 0, 0, WIDTH, height)
-        repeat(3) {
-            HeroArt.boxBlur(s.pixels, s.scratch, WIDTH, height, 2, true)
-            HeroArt.boxBlur(s.scratch, s.pixels, WIDTH, height, 2, false)
-        }
-        result.setPixels(s.pixels, 0, WIDTH, 0, 0, WIDTH, height)
+        RustCore.blurBitmapInPlace(result, 2)
         return result
     }
 }

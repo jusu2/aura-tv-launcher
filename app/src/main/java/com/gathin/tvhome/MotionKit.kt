@@ -385,46 +385,16 @@ internal object OpticalGlass {
     fun blendAmbient(baseArgb: Int, accentArgb: Int, amount: Float): Int {
         val t = amount.coerceIn(0f, 1f)
         if (t <= 0f || (accentArgb and 0xFFFFFF) == 0) return baseArgb
-        val a = baseArgb and 0xFF000000.toInt()
-        val br = (baseArgb ushr 16) and 0xFF
-        val bg = (baseArgb ushr 8) and 0xFF
-        val bb = baseArgb and 0xFF
-        val ar = (accentArgb ushr 16) and 0xFF
-        val ag = (accentArgb ushr 8) and 0xFF
-        val ab = accentArgb and 0xFF
-        val r = Math.round(br + (ar - br) * t).coerceIn(0, 255)
-        val g = Math.round(bg + (ag - bg) * t).coerceIn(0, 255)
-        val b = Math.round(bb + (ab - bb) * t).coerceIn(0, 255)
-        return a or (r shl 16) or (g shl 8) or b
+        return (baseArgb and 0xFF000000.toInt()) or (ColorEngine.mixRgb(baseArgb, accentArgb, t) and 0x00FFFFFF)
     }
 
-    /** Generates deterministic 64x64 dual-polarity micro-grain pixels (16 KB VRAM) to eliminate 8-bit banding. */
-    fun buildGrainPixels(size: Int = GRAIN_SIZE): IntArray {
-        val out = IntArray(size * size)
-        var s = 0x6A09E667
-        for (i in out.indices) {
-            s = s xor (s shl 13)
-            s = s xor (s ushr 17)
-            s = s xor (s shl 5)
-            val v = s and 0xFF
-            out[i] = when {
-                v < 92 -> ((3 + (v % 6)) shl 24) or 0xFFFFFF // subtle white frost crystal
-                v < 180 -> ((2 + (v % 5)) shl 24)            // subtle dark micro-shadow (keeps blacks deep)
-                else -> 0
-            }
-        }
-        return out
-    }
-
-    /** Immutable 16 KB repeating grain shader (never recycled under RenderThread). */
+    /** Immutable 16 KB repeating dual-polarity micro-grain shader synthesized in-place by RustCore. */
     fun grainShader(): BitmapShader {
         cachedGrainShader?.let { return it }
         synchronized(this) {
             cachedGrainShader?.let { return it }
             val bmp = Bitmap.createBitmap(GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888)
-            if (!RustCore.fillMicroGrainInPlace(bmp)) {
-                bmp.setPixels(buildGrainPixels(GRAIN_SIZE), 0, GRAIN_SIZE, 0, 0, GRAIN_SIZE, GRAIN_SIZE)
-            }
+            RustCore.fillMicroGrainInPlace(bmp)
             return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { cachedGrainShader = it }
         }
     }

@@ -5,24 +5,33 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-/* Official NDK zero-copy Bitmap lock (RGBA_8888 only). Returns 1 on success, 0 on failure. */
+/* Official NDK zero-copy Bitmap lock.
+ * When allow_rgb565 == 0, accepts RGBA_8888 only; when allow_rgb565 != 0, also accepts RGB_565.
+ * Writes pixel format (ANDROID_BITMAP_FORMAT_RGBA_8888 = 1, RGB_565 = 4) into *out_format.
+ * Returns 1 on success, 0 on failure. */
 int aura_bitmap_lock(
     JNIEnv *env,
     jobject bitmap,
+    int allow_rgb565,
     uint32_t *out_w,
     uint32_t *out_h,
     uint32_t *out_stride,
+    int32_t *out_format,
     void **out_pixels
 ) {
-    if (!env || !bitmap || !out_w || !out_h || !out_stride || !out_pixels) return 0;
+    if (!env || !bitmap || !out_w || !out_h || !out_stride || !out_format || !out_pixels) return 0;
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return 0;
-    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width == 0 || info.height == 0) return 0;
+    if (info.width == 0 || info.height == 0) return 0;
+    int fmt_ok = (info.format == ANDROID_BITMAP_FORMAT_RGBA_8888)
+        || (allow_rgb565 && info.format == ANDROID_BITMAP_FORMAT_RGB_565);
+    if (!fmt_ok) return 0;
     void *addr = NULL;
     if (AndroidBitmap_lockPixels(env, bitmap, &addr) != ANDROID_BITMAP_RESULT_SUCCESS || !addr) return 0;
     *out_w = info.width;
     *out_h = info.height;
     *out_stride = info.stride;
+    *out_format = info.format;
     *out_pixels = addr;
     return 1;
 }
@@ -37,12 +46,6 @@ void aura_set_long_region(JNIEnv *env, jlongArray arr, jsize len, const jlong *s
     if (!env || !arr || !src || len <= 0) return;
     if ((*env)->GetArrayLength(env, arr) < len) return;
     (*env)->SetLongArrayRegion(env, arr, 0, len, src);
-}
-
-void aura_set_int_region(JNIEnv *env, jintArray arr, jsize len, const jint *src) {
-    if (!env || !arr || !src || len <= 0) return;
-    if ((*env)->GetArrayLength(env, arr) < len) return;
-    (*env)->SetIntArrayRegion(env, arr, 0, len, src);
 }
 
 const char *aura_get_utf_chars(JNIEnv *env, jstring s) {

@@ -186,11 +186,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_proc_stat_and_meminfo_zero_alloc() {
-        let stat = b"cpu  1000 200 300 4000 500 10 20 0 0 0\ncpu0 500 100 150 2000 250 5 10\n";
-        assert_eq!(parse_proc_stat_cpu(stat), Some((6030, 4500)));
+    fn parses_proc_stat_aggregate_and_tab_four_field_lines() {
+        let stat = b"cpu  100 10 40 800 20 15 15 0 0 0\ncpu0 50 5 20 400 10 8 7\n";
+        assert_eq!(parse_proc_stat_cpu(stat), Some((1000, 820)));
+
+        let four_fields = b"cpu\t50  25 25 900  \n";
+        assert_eq!(parse_proc_stat_cpu(four_fields), Some((1000, 900)));
+    }
+
+    #[test]
+    fn rejects_malformed_proc_stat_and_parses_meminfo() {
+        assert_eq!(parse_proc_stat_cpu(b""), None);
+        assert_eq!(parse_proc_stat_cpu(b"intr 123 456\n"), None);
+        assert_eq!(parse_proc_stat_cpu(b"cpu 10 20\n"), None);
+        assert_eq!(parse_proc_stat_cpu(b"cpu a b c d\n"), None);
 
         let mem = b"MemTotal:        1950720 kB\nMemFree:          120000 kB\nMemAvailable:     768000 kB\n";
         assert_eq!(parse_proc_meminfo_mb(mem), Some((750, 1905)));
+        assert_eq!(parse_proc_meminfo_mb(b"MemTotal: bad\n"), None);
     }
 }

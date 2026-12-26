@@ -285,7 +285,7 @@ open class SkyView @JvmOverloads constructor(
         paint.shader = LinearGradient(0f, 0f, 0f, TEX_H.toFloat(), intArrayOf(sky.top, sky.mid, sky.bottom), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, TEX_W.toFloat(), TEX_H.toFloat(), paint)
         if (sky.sun > 0) {
-            val warm = Sky.lerpColor(sky.bottom, 0xFFFFD9A0.toInt(), 0.65f)
+            val warm = ColorEngine.lerpArgb(sky.bottom, 0xFFFFD9A0.toInt(), 0.65f)
             paint.shader = RadialGradient(
                 sky.sunX * TEX_W, TEX_H * 0.80f, TEX_W * 0.55f,
                 intArrayOf((sky.sun shl 24) or (warm and 0x00FFFFFF), warm and 0x00FFFFFF),
@@ -671,18 +671,11 @@ class TopFade private constructor(private val length: Float) : RecyclerView.Item
     }
 }
 
-/** Softened 96x54 cinematic artwork backdrop generator + reusable box-blur pass. */
+/** Softened 96x54 cinematic artwork backdrop generator backed by zero-copy RustCore. */
 object HeroArt {
     const val W = 96
     const val H = 54
     private const val SATURATION = 1.7f
-
-    private class BlurBuffers {
-        val px = IntArray(W * H)
-        val scratch = IntArray(W * H)
-    }
-
-    private val buffers = ThreadLocal.withInitial(::BlurBuffers)
 
     fun from(live: Drawable?): Bitmap? {
         if (live == null) return null
@@ -695,45 +688,8 @@ object HeroArt {
         val small = Bitmap.createScaledBitmap(half, W, H, true); half.recycle()
 
         val out = if (small.isMutable) small else small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() }
-        if (RustCore.heroArtInPlace(out, SATURATION)) return out
-        val buf = buffers.get()!!
-        val px = buf.px
-        val scratch = buf.scratch
-        out.getPixels(px, 0, W, 0, 0, W, H)
-        for (i in px.indices) {
-            val p = px[i]
-            val r = (p ushr 16) and 0xFF; val g = (p ushr 8) and 0xFF; val b = p and 0xFF
-            val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            px[i] = 0xFF000000.toInt() or
-                (Math.round(lum + (r - lum) * SATURATION).coerceIn(0, 255) shl 16) or
-                (Math.round(lum + (g - lum) * SATURATION).coerceIn(0, 255) shl 8) or
-                Math.round(lum + (b - lum) * SATURATION).coerceIn(0, 255)
-        }
-        repeat(3) { boxBlur(px, scratch, W, H, 2, true); boxBlur(scratch, px, W, H, 2, false) }
-        out.setPixels(px, 0, W, 0, 0, W, H)
+        RustCore.heroArtInPlace(out, SATURATION)
         return out
-    }
-
-    fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
-        val lines = if (horizontal) h else w; val length = if (horizontal) w else h; val span = 2 * radius + 1
-        for (line in 0 until lines) {
-            var r = 0; var g = 0; var b = 0
-            for (k in -radius..radius) {
-                val j = k.coerceIn(0, length - 1)
-                val p = src[if (horizontal) line * w + j else j * w + line]
-                r += (p ushr 16) and 255; g += (p ushr 8) and 255; b += p and 255
-            }
-            for (i in 0 until length) {
-                dst[if (horizontal) line * w + i else i * w + line] =
-                    0xFF000000.toInt() or ((r / span) shl 16) or ((g / span) shl 8) or (b / span)
-                val rem = maxOf(0, i - radius); val add = minOf(length - 1, i + radius + 1)
-                val old = src[if (horizontal) line * w + rem else rem * w + line]
-                val next = src[if (horizontal) line * w + add else add * w + line]
-                r += ((next ushr 16) and 255) - ((old ushr 16) and 255)
-                g += ((next ushr 8) and 255) - ((old ushr 8) and 255)
-                b += (next and 255) - (old and 255)
-            }
-        }
     }
 }
 

@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -15,8 +14,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.media.MediaMetadataRetriever
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -52,8 +49,6 @@ import kotlin.math.tan
 object Sun {
     fun riseAndSet(date: LocalDate, latitude: Double, longitude: Double, zone: ZoneId): IntArray? {
         val offset = zone.rules.getOffset(date.atTime(12, 0)).totalSeconds / 60
-        val (handled, nativeResult) = RustCore.sunRiseSet(date.dayOfYear, latitude, longitude, offset)
-        if (handled) return nativeResult
         val g = 2 * PI / 365 * (date.dayOfYear - 1)
         val eqTime = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g))
         val decl = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g) -
@@ -339,7 +334,8 @@ internal class ClockScene(root: View) {
             if (!cfg.clockGlow) { wallpaperShown = true; ambient.background = null }
             return
         }
-        val shown = ctx.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE).getString("image", "").orEmpty()
+        val shown = ctx.getSharedPreferences(WallpaperPrefs.ROTATION_PREFS, Context.MODE_PRIVATE)
+            .getString(WallpaperPrefs.KEY_IMAGE, "").orEmpty()
         wallpaperFile = shown.takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { it.isFile }
         if (cfg.wallpaperSource == UniversalWallpaperEngine.SOURCE_LOCAL || cfg.wallpaperSource == UniversalWallpaperEngine.SOURCE_CAROUSEL) {
             val list = ArrayList(cfg.wallpapers)
@@ -435,32 +431,9 @@ internal class ClockScene(root: View) {
         private const val GLOW_STEP_MS = 500L
         private val PALETTE = intArrayOf(0xFF2B5CFF.toInt(), 0xFF00A39A.toInt(), 0xFF8A3FFC.toInt(), 0xFFE0661B.toInt(), 0xFFD6336C.toInt())
 
-        private fun decode(file: File, screenW: Int, screenH: Int): Bitmap? = try {
-            if (WallpaperRotation.isVideo(file)) {
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(file.absolutePath)
-                    if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, screenW, screenH)
-                    else r.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                } finally { r.release() }
-            } else {
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, opts)
-                val w = opts.outWidth; val h = opts.outHeight
-                if (w <= 0 || h <= 0) null
-                else {
-                    val sample = WallpaperSize.sampleSize(w, h, screenW, screenH)
-                    if (!WallpaperSize.accepted(w / sample, h / sample)) null
-                    else {
-                        opts.inJustDecodeBounds = false; opts.inSampleSize = sample; opts.inPreferredConfig = Bitmap.Config.RGB_565
-                        WallpaperSize.coverScale(w / sample, h / sample, screenW, screenH)?.let {
-                            opts.inScaled = true; opts.inDensity = it[0]; opts.inTargetDensity = it[1]
-                        }
-                        BitmapFactory.decodeFile(file.path, opts)
-                    }
-                }
-            }
-        } catch (_: Throwable) { null }
+        private fun decode(file: File, screenW: Int, screenH: Int): Bitmap? =
+            if (MediaUrl.isVideoFile(file)) MediaDecoder.extractVideoFrame(null, file.absolutePath, screenW, screenH)
+            else MediaDecoder.decodeCoverImage(file, screenW, screenH, Bitmap.Config.RGB_565)
     }
 }
 

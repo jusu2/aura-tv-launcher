@@ -1,8 +1,8 @@
 [package]
 name = "aura-engine"
-version = "5.0.0"
+version = "5.1.0"
 edition = "2021"
-description = "Zero-allocation Rust EGL/GLES 3.0 real-time shader renderer & SIMD pixel engine for Aura TV Launcher"
+description = "Zero-EGL, zero-thread, zero-copy Rust native core (pixel filters, color analysis, POSIX telemetry) for Aura TV Launcher"
 
 [lib]
 name = "aura_engine"

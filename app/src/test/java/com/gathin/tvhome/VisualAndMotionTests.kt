@@ -2,13 +2,11 @@ package com.gathin.tvhome
 
 import androidx.dynamicanimation.animation.SpringForce
 import androidx.dynamicanimation.animation.SpringFrames
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Random
 
 class ColorEngineTest {
     @Test fun clampAccentHsvRespectsHeaderAndWallpaperRanges() {
@@ -125,48 +123,6 @@ class GlowStyleTest {
     }
 }
 
-class HeroArtBlurTest {
-    @Test fun slidingWindowMatchesOriginalAtEdgesAndForBothDirections() {
-        val random = Random(4921L)
-        for (width in intArrayOf(1, 2, 7, 19)) {
-            for (height in intArrayOf(1, 3, 11)) {
-                val source = IntArray(width * height) { random.nextInt() }
-                for (radius in intArrayOf(0, 1, 2, 3)) {
-                    for (horizontal in booleanArrayOf(true, false)) {
-                        val actual = IntArray(source.size)
-                        HeroArt.boxBlur(source, actual, width, height, radius, horizontal)
-                        assertArrayEquals(naive(source, width, height, radius, horizontal), actual)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun naive(src: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean): IntArray {
-        val result = IntArray(src.size)
-        val lines = if (horizontal) height else width
-        val length = if (horizontal) width else height
-        val span = radius * 2 + 1
-        for (line in 0 until lines) {
-            for (i in 0 until length) {
-                var red = 0
-                var green = 0
-                var blue = 0
-                for (k in -radius..radius) {
-                    val j = (i + k).coerceIn(0, length - 1)
-                    val pixel = if (horizontal) src[line * width + j] else src[j * width + line]
-                    red += (pixel ushr 16) and 255
-                    green += (pixel ushr 8) and 255
-                    blue += pixel and 255
-                }
-                result[if (horizontal) line * width + i else i * width + line] =
-                    0xFF000000.toInt() or ((red / span) shl 16) or ((green / span) shl 8) or (blue / span)
-            }
-        }
-        return result
-    }
-}
-
 /** Reduced motion's spring: no bounce, and settled within 5 frames at 60 Hz for any move on a 1080p screen. */
 class MotionTest {
     @Test fun reducedSpringSettlesWithinFiveFrames() {
@@ -243,7 +199,7 @@ class SkyTest {
         val dawn = Sky.at(390)
         val sunrise = Sky.at(450)
         val half = Sky.at(420)
-        assertEquals(Sky.lerpColor(dawn.top, sunrise.top, 0.5f), half.top)
+        assertEquals(ColorEngine.lerpArgb(dawn.top, sunrise.top, 0.5f), half.top)
         assertNotEquals(dawn.top, half.top)
         assertNotEquals(sunrise.top, half.top)
     }
@@ -328,24 +284,5 @@ class OpticalGlassTest {
         assertEquals(0x2AFFFFFF, colors[1])
         assertEquals(0x14FFFFFF, colors[2])
         assertEquals(0x2EFFFFFF, colors[3])
-    }
-
-    @Test fun proceduralMicroGrainIsDeterministicAndSubtle() {
-        val a = OpticalGlass.buildGrainPixels(64)
-        val b = OpticalGlass.buildGrainPixels(64)
-        assertEquals(64 * 64, a.size)
-        assertArrayEquals(a, b)
-        var maxAlpha = 0
-        var lightCount = 0
-        var darkCount = 0
-        for (px in a) {
-            val alpha = (px ushr 24) and 0xFF
-            if (alpha > maxAlpha) maxAlpha = alpha
-            if (alpha > 0) {
-                if ((px and 0xFFFFFF) == 0xFFFFFF) lightCount++ else darkCount++
-            }
-        }
-        assertTrue("grain alpha must stay feather-light (<12/255)", maxAlpha in 4..10)
-        assertTrue("dual-polarity grain needs both highlight and shadow specks", lightCount > 500 && darkCount > 500)
     }
 }

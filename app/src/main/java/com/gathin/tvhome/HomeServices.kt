@@ -236,7 +236,7 @@ class HomeKeyService : AccessibilityService() {
 
     private fun probeAtBoot() {
         val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
-        val prefs = getSharedPreferences("boot", MODE_PRIVATE)
+        val prefs = getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE)
         if (!firstBindAfterBoot(boot, prefs.getInt("probe_boot", -1), SystemClock.elapsedRealtime())) return
         prefs.edit().putInt("probe_boot", boot).apply()
         runCatching { startActivity(Intent(this, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }

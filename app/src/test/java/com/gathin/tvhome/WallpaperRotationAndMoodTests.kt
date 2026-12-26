@@ -203,8 +203,8 @@ class WallpaperRotationTest {
             File(dir, "folder.jpg").mkdir()
             val images = WallpaperRotation.images(dir)
             assertEquals(listOf("a.png", "b.JPG", "clip.mp4"), names(images))
-            assertTrue(WallpaperRotation.isVideo(File(dir, "clip.mp4")))
-            assertFalse(WallpaperRotation.isVideo(File(dir, "dl_video.mp4.tmp")))
+            assertTrue(MediaUrl.isVideoFile(File(dir, "clip.mp4")))
+            assertFalse(MediaUrl.isVideoFile(File(dir, "dl_video.mp4.tmp")))
             assertTrue(WallpaperRotation.images(null).isEmpty())
             assertTrue(WallpaperRotation.images(File(dir, "missing")).isEmpty())
         } finally {

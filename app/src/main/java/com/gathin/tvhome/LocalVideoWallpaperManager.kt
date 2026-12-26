@@ -9,12 +9,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.util.Locale
 
 /** Managed local dynamic video cache with 200 MB quota, 250 MB free-space reserve, and LRU eviction. */
 internal object LocalVideoWallpaperManager {
@@ -55,9 +53,7 @@ internal object LocalVideoWallpaperManager {
     fun cachedFileName(url: String?): String {
         val raw = url?.trim().orEmpty()
         if (raw.isEmpty()) return ""
-        val path = try { URI.create(raw).path ?: raw } catch (_: IllegalArgumentException) { raw.substringBefore('?') }
-        val lower = path.lowercase(Locale.ROOT)
-        val ext = when { lower.endsWith(".mov") -> ".mov"; lower.endsWith(".webm") -> ".webm"; lower.endsWith(".mkv") -> ".mkv"; else -> ".mp4" }
+        val ext = MediaUrl.videoExtensionOf(raw)
         val hash = try {
             MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(StandardCharsets.UTF_8))
                 .take(6).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
@@ -66,7 +62,7 @@ internal object LocalVideoWallpaperManager {
     }
 
     fun isManagedVideo(file: File?) =
-        file != null && file.isFile && file.name.startsWith(CACHE_PREFIX) && WallpaperRotation.isVideo(file)
+        file != null && file.isFile && file.name.startsWith(CACHE_PREFIX) && MediaUrl.isVideoFile(file)
 
     fun canFit(incomingBytes: Long, currentManagedBytes: Long, usableSpaceBytes: Long, maxCacheBytes: Long, minFreeReserveBytes: Long): Boolean =
         incomingBytes in 1..minOf(MAX_SINGLE_VIDEO_BYTES, maxCacheBytes) &&

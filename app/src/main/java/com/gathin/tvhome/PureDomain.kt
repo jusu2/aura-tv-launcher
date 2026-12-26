@@ -63,12 +63,11 @@ internal object Sky {
         for (i in 0 until STOPS.lastIndex) if (m in STOPS[i].minute..STOPS[i + 1].minute) { a = STOPS[i]; b = STOPS[i + 1]; break }
         val t = if (b.minute == a.minute) 0f else (m - a.minute) / (b.minute - a.minute).toFloat()
         val f = t.coerceIn(0f, 1f)
-        return Palette(lerpColor(a.top, b.top, f), lerpColor(a.mid, b.mid, f), lerpColor(a.bottom, b.bottom, f),
+        return Palette(ColorEngine.lerpArgb(a.top, b.top, f), ColorEngine.lerpArgb(a.mid, b.mid, f), ColorEngine.lerpArgb(a.bottom, b.bottom, f),
             (a.sun + (b.sun - a.sun) * f).roundToInt(), a.sunX + (b.sunX - a.sunX) * f)
     }
 
     fun minuteOfDay(hour: Int, minute: Int) = hour.coerceIn(0, 23) * 60 + minute.coerceIn(0, 59)
-    fun lerpColor(from: Int, to: Int, t: Float) = ColorEngine.lerpArgb(from, to, t)
 }
 
 /** Lunisolar (Vietnamese / Chinese) calendar calculation without ICU. */
@@ -86,7 +85,6 @@ internal object Lunar {
     }
 
     fun fromSolar(dd: Int, mm: Int, yy: Int, tz: Double): IntArray {
-        RustCore.lunarFromSolar(dd, mm, yy, tz)?.let { return it }
         val day = jdFromDate(dd, mm, yy)
         var k = floor((day - 2415021.076998695) / 29.530588853).toInt() + 1
         var monthStart = newMoonDay(k, tz)

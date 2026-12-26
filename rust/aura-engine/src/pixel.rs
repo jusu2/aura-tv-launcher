@@ -1,12 +1,41 @@
-//! Zero-copy in-place RGBA_8888 bitmap pixel kernels (no JVM IntArray copies).
+//! Zero-copy, true zero-allocation in-place RGBA_8888 bitmap pixel kernels.
 //!
-//! Android `ANDROID_BITMAP_FORMAT_RGBA_8888` stores each pixel in byte order `[R, G, B, A]`
-//! with premultiplied alpha. Opaque images (`DockBackdrop`, `HeroArt`) have `A = 0xFF`.
+//! Uses a thread-local scratch buffer pair capped to 256x256 so repeated `DockBackdrop` (128x72)
+//! and `HeroArt` (96x54) calls perform zero JVM allocations AND zero native malloc/free calls.
+
+use std::cell::RefCell;
+
+const MAX_PIXELS: usize = 512 * 512;
+const RETAIN_CAP: usize = 256 * 256;
+
+thread_local! {
+    static SCRATCH: RefCell<(Vec<u32>, Vec<u32>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+}
+
+fn with_scratch<F: FnOnce(&mut [u32], &mut [u32])>(n: usize, f: F) {
+    SCRATCH.with(|cell| {
+        let mut pair = cell.borrow_mut();
+        let (ref mut a, ref mut b) = *pair;
+        if a.len() < n {
+            a.resize(n, 0);
+        }
+        if b.len() < n {
+            b.resize(n, 0);
+        }
+        f(&mut a[..n], &mut b[..n]);
+        if a.capacity() > RETAIN_CAP {
+            a.truncate(RETAIN_CAP);
+            a.shrink_to_fit();
+            b.truncate(RETAIN_CAP);
+            b.shrink_to_fit();
+        }
+    });
+}
 
 /// Separable sliding-window box blur pass operating on contiguous packed `[R, G, B, A]` u32 pixels.
 #[inline]
-fn box_blur_pass(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize, horizontal: bool) {
-    if w == 0 || h == 0 || radius == 0 || src.len() < w * h || dst.len() < w * h {
+pub(crate) fn box_blur_pass(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize, horizontal: bool) {
+    if w == 0 || h == 0 || src.len() < w * h || dst.len() < w * h {
         return;
     }
     let lines = if horizontal { h } else { w };
@@ -41,7 +70,6 @@ fn box_blur_pass(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize
     }
 }
 
-/// Copies strided RGBA_8888 bitmap rows into a contiguous packed u32 slice.
 #[inline]
 unsafe fn read_strided_rgba(base: *const u8, w: usize, h: usize, stride: usize, out: &mut [u32]) {
     for y in 0..h {
@@ -49,16 +77,14 @@ unsafe fn read_strided_rgba(base: *const u8, w: usize, h: usize, stride: usize, 
         let dst = &mut out[y * w..(y + 1) * w];
         for (x, slot) in dst.iter_mut().enumerate() {
             let p = row.add(x * 4);
-            let r = *p as u32;
-            let g = *p.add(1) as u32;
-            let b = *p.add(2) as u32;
-            let a = *p.add(3) as u32;
-            *slot = (a << 24) | (b << 16) | (g << 8) | r;
+            *slot = ((*p.add(3) as u32) << 24)
+                | ((*p.add(2) as u32) << 16)
+                | ((*p.add(1) as u32) << 8)
+                | (*p as u32);
         }
     }
 }
 
-/// Writes a contiguous packed u32 RGBA slice back into strided RGBA_8888 bitmap memory.
 #[inline]
 unsafe fn write_strided_rgba(base: *mut u8, w: usize, h: usize, stride: usize, src: &[u32]) {
     for y in 0..h {
@@ -75,55 +101,48 @@ unsafe fn write_strided_rgba(base: *mut u8, w: usize, h: usize, stride: usize, s
 }
 
 /// 3-pass separable box blur directly on locked Android RGBA_8888 bitmap memory.
-/// Used by `DockBackdrop.create` (128x72) — zero JVM IntArray copy or allocation.
 pub unsafe fn blur_bitmap_in_place(base: *mut u8, w: usize, h: usize, stride: usize, radius: usize) -> bool {
-    if base.is_null() || w == 0 || h == 0 || radius == 0 || stride < w * 4 || w.saturating_mul(h) > 512 * 512 {
+    if base.is_null() || w == 0 || h == 0 || radius == 0 || stride < w * 4 || w.saturating_mul(h) > MAX_PIXELS {
         return false;
     }
-    let n = w * h;
-    let mut a = vec![0u32; n];
-    let mut b = vec![0u32; n];
-    read_strided_rgba(base, w, h, stride, &mut a);
-    for _ in 0..3 {
-        box_blur_pass(&a, &mut b, w, h, radius, true);
-        box_blur_pass(&b, &mut a, w, h, radius, false);
-    }
-    write_strided_rgba(base, w, h, stride, &a);
+    with_scratch(w * h, |a, b| {
+        read_strided_rgba(base, w, h, stride, a);
+        for _ in 0..3 {
+            box_blur_pass(a, b, w, h, radius, true);
+            box_blur_pass(b, a, w, h, radius, false);
+        }
+        write_strided_rgba(base, w, h, stride, a);
+    });
     true
 }
 
 /// Rec.709 saturation boost + 3-pass box blur directly on locked Android RGBA_8888 bitmap memory.
-/// Used by `HeroArt.from` (96x54) — zero JVM IntArray copy or allocation.
 pub unsafe fn hero_art_in_place(base: *mut u8, w: usize, h: usize, stride: usize, saturation: f32) -> bool {
-    if base.is_null() || w == 0 || h == 0 || stride < w * 4 || w.saturating_mul(h) > 512 * 512 {
+    if base.is_null() || w == 0 || h == 0 || stride < w * 4 || w.saturating_mul(h) > MAX_PIXELS {
         return false;
     }
-    let n = w * h;
-    let mut a = vec![0u32; n];
-    let mut b = vec![0u32; n];
-    read_strided_rgba(base, w, h, stride, &mut a);
-
-    for px in &mut a {
-        let r = (*px & 0xFF) as f32;
-        let g = ((*px >> 8) & 0xFF) as f32;
-        let bl = ((*px >> 16) & 0xFF) as f32;
-        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-        let nr = (lum + (r - lum) * saturation).round().clamp(0.0, 255.0) as u32;
-        let ng = (lum + (g - lum) * saturation).round().clamp(0.0, 255.0) as u32;
-        let nb = (lum + (bl - lum) * saturation).round().clamp(0.0, 255.0) as u32;
-        *px = 0xFF00_0000 | (nb << 16) | (ng << 8) | nr;
-    }
-
-    for _ in 0..3 {
-        box_blur_pass(&a, &mut b, w, h, 2, true);
-        box_blur_pass(&b, &mut a, w, h, 2, false);
-    }
-    write_strided_rgba(base, w, h, stride, &a);
+    with_scratch(w * h, |a, b| {
+        read_strided_rgba(base, w, h, stride, a);
+        for px in a.iter_mut() {
+            let r = (*px & 0xFF) as f32;
+            let g = ((*px >> 8) & 0xFF) as f32;
+            let bl = ((*px >> 16) & 0xFF) as f32;
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+            let nr = (lum + (r - lum) * saturation).round().clamp(0.0, 255.0) as u32;
+            let ng = (lum + (g - lum) * saturation).round().clamp(0.0, 255.0) as u32;
+            let nb = (lum + (bl - lum) * saturation).round().clamp(0.0, 255.0) as u32;
+            *px = 0xFF00_0000 | (nb << 16) | (ng << 8) | nr;
+        }
+        for _ in 0..3 {
+            box_blur_pass(a, b, w, h, 2, true);
+            box_blur_pass(b, a, w, h, 2, false);
+        }
+        write_strided_rgba(base, w, h, stride, a);
+    });
     true
 }
 
 /// Generates deterministic dual-polarity micro-grain directly into premultiplied RGBA_8888 bitmap memory.
-/// Matches `OpticalGlass.buildGrainPixels` bit-for-bit without allocating a 16 KB JVM IntArray.
 pub unsafe fn fill_micro_grain_in_place(base: *mut u8, w: usize, h: usize, stride: usize) -> bool {
     if base.is_null() || w == 0 || h == 0 || stride < w * 4 {
         return false;
@@ -138,14 +157,12 @@ pub unsafe fn fill_micro_grain_in_place(base: *mut u8, w: usize, h: usize, strid
             let v = s & 0xFF;
             let p = row.add(x * 4);
             if v < 92 {
-                // Premultiplied white frost crystal: RGB = 255 * alpha / 255 = alpha.
                 let a = (3 + (v % 6)) as u8;
                 *p = a;
                 *p.add(1) = a;
                 *p.add(2) = a;
                 *p.add(3) = a;
             } else if v < 180 {
-                // Premultiplied dark micro-shadow: RGB = 0, A = 2..6.
                 let a = (2 + (v % 5)) as u8;
                 *p = 0;
                 *p.add(1) = 0;
@@ -166,25 +183,74 @@ pub unsafe fn fill_micro_grain_in_place(base: *mut u8, w: usize, h: usize, strid
 mod tests {
     use super::*;
 
-    #[test]
-    fn blur_preserves_solid_rgba_and_smooths_impulse() {
-        let mut buf = vec![0u8; 16 * 16 * 4];
-        for px in buf.chunks_exact_mut(4) {
-            px.copy_from_slice(&[0x33, 0x66, 0x99, 0xFF]);
+    fn naive_blur(src: &[u32], w: usize, h: usize, radius: usize, horizontal: bool) -> Vec<u32> {
+        let mut out = vec![0u32; w * h];
+        let lines = if horizontal { h } else { w };
+        let length = if horizontal { w } else { h };
+        let span = (2 * radius + 1) as u32;
+        let r = radius as isize;
+        let max_i = (length - 1) as isize;
+        for line in 0..lines {
+            for i in 0..length {
+                let (mut sr, mut sg, mut sb) = (0u32, 0u32, 0u32);
+                for k in -r..=r {
+                    let j = (i as isize + k).clamp(0, max_i) as usize;
+                    let p = src[if horizontal { line * w + j } else { j * w + line }];
+                    sr += p & 0xFF;
+                    sg += (p >> 8) & 0xFF;
+                    sb += (p >> 16) & 0xFF;
+                }
+                out[if horizontal { line * w + i } else { i * w + line }] =
+                    0xFF00_0000 | ((sb / span) << 16) | ((sg / span) << 8) | (sr / span);
+            }
         }
-        unsafe { assert!(blur_bitmap_in_place(buf.as_mut_ptr(), 16, 16, 16 * 4, 2)); }
-        for px in buf.chunks_exact(4) {
-            assert_eq!(px, &[0x33, 0x66, 0x99, 0xFF]);
-        }
+        out
+    }
 
-        // Sharp white impulse on black background diffuses symmetrically.
-        buf.fill(0);
-        for px in buf.chunks_exact_mut(4) { px[3] = 0xFF; }
-        let center = (8 * 16 + 8) * 4;
-        buf[center..center + 4].copy_from_slice(&[255, 255, 255, 255]);
-        unsafe { assert!(blur_bitmap_in_place(buf.as_mut_ptr(), 16, 16, 16 * 4, 2)); }
-        assert!(buf[center] > 0 && buf[center] < 255);
-        assert_eq!(buf[center + 3], 255);
+    #[test]
+    fn sliding_window_matches_naive_across_edges_and_directions() {
+        let mut rng: u32 = 4921;
+        for &w in &[1usize, 2, 7, 19] {
+            for &h in &[1usize, 3, 11] {
+                let src: Vec<u32> = (0..w * h)
+                    .map(|_| {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 17;
+                        rng ^= rng << 5;
+                        rng
+                    })
+                    .collect();
+                for &radius in &[0usize, 1, 2, 3] {
+                    for &horizontal in &[true, false] {
+                        let mut actual = vec![0u32; src.len()];
+                        box_blur_pass(&src, &mut actual, w, h, radius, horizontal);
+                        assert_eq!(naive_blur(&src, w, h, radius, horizontal), actual);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn blur_preserves_solid_and_respects_padded_stride() {
+        let (w, h, stride) = (16usize, 12usize, 20 * 4);
+        let mut buf = vec![0xA5u8; h * stride];
+        for y in 0..h {
+            for x in 0..w {
+                let off = y * stride + x * 4;
+                buf[off..off + 4].copy_from_slice(&[0x33, 0x66, 0x99, 0xFF]);
+            }
+        }
+        unsafe { assert!(blur_bitmap_in_place(buf.as_mut_ptr(), w, h, stride, 2)); }
+        for y in 0..h {
+            for x in 0..w {
+                let off = y * stride + x * 4;
+                assert_eq!(&buf[off..off + 4], &[0x33, 0x66, 0x99, 0xFF]);
+            }
+            for b in (w * 4)..stride {
+                assert_eq!(buf[y * stride + b], 0xA5);
+            }
+        }
     }
 
     #[test]
@@ -194,21 +260,26 @@ mod tests {
             px.copy_from_slice(&[180, 120, 100, 255]);
         }
         unsafe { assert!(hero_art_in_place(buf.as_mut_ptr(), 8, 8, 8 * 4, 1.7)); }
-        assert!(buf[0] > 180);
-        assert!(buf[2] < 100);
-        assert_eq!(buf[3], 255);
+        assert!(buf[0] > 180 && buf[2] < 100 && buf[3] == 255);
     }
 
     #[test]
-    fn micro_grain_populates_premultiplied_frost_and_shadow() {
-        let mut buf = vec![0u8; 64 * 64 * 4];
-        unsafe { assert!(fill_micro_grain_in_place(buf.as_mut_ptr(), 64, 64, 64 * 4)); }
-        let mut white_cnt = 0usize;
-        let mut dark_cnt = 0usize;
-        for px in buf.chunks_exact(4) {
-            if px[3] > 0 && px[0] == px[3] { white_cnt += 1; }
-            else if px[3] > 0 && px[0] == 0 { dark_cnt += 1; }
+    fn micro_grain_is_deterministic_subtle_and_dual_polarity() {
+        let mut a = vec![0u8; 64 * 64 * 4];
+        let mut b = vec![0u8; 64 * 64 * 4];
+        unsafe {
+            assert!(fill_micro_grain_in_place(a.as_mut_ptr(), 64, 64, 64 * 4));
+            assert!(fill_micro_grain_in_place(b.as_mut_ptr(), 64, 64, 64 * 4));
         }
-        assert!(white_cnt > 1000 && dark_cnt > 1000);
+        assert_eq!(a, b);
+        let (mut max_a, mut white_cnt, mut dark_cnt) = (0u8, 0usize, 0usize);
+        for px in a.chunks_exact(4) {
+            max_a = max_a.max(px[3]);
+            if px[3] > 0 {
+                if px[0] == px[3] { white_cnt += 1; } else if px[0] == 0 { dark_cnt += 1; }
+            }
+        }
+        assert!((4..=10).contains(&max_a));
+        assert!(white_cnt > 500 && dark_cnt > 500);
     }
 }

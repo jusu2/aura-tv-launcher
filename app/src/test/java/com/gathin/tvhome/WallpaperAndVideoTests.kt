@@ -136,6 +136,18 @@ class MediaUrlTest {
         assertFalse(MediaUrl.isVideo("https://example.org/photo.jpg?name=movie.mp4"))
         assertFalse(MediaUrl.isVideo("not a valid URI"))
     }
+
+    @Test
+    fun classifiesLocalFilesImagesAndExtensionsFromSingleSourceOfTruth() {
+        assertTrue(MediaUrl.isVideoFile(File("/wallpapers/aerial.MOV")))
+        assertFalse(MediaUrl.isVideoFile(File("/wallpapers/aerial.mp4.tmp")))
+        assertFalse(MediaUrl.isVideoFile(File("/wallpapers/photo.webp")))
+        assertTrue(MediaUrl.isImageName("Bing_UHD.JPG"))
+        assertFalse(MediaUrl.isImageName("clip.mp4"))
+        assertEquals(".mov", MediaUrl.videoExtensionOf("https://cdn.example.com/a.MOV?x=1"))
+        assertEquals(".webm", MediaUrl.videoExtensionOf("https://cdn.example.com/a.webm"))
+        assertEquals(".mp4", MediaUrl.videoExtensionOf("https://cdn.example.com/no_ext"))
+    }
 }
 
 class VideoPrepareStateTest {
@@ -294,12 +306,8 @@ class WallpaperSizeTest {
 
 class RustCoreFallbackTest {
     @Test
-    fun desktopJvmGracefullyFallsBackAcrossAllNativeBridges() {
+    fun desktopJvmGracefullyReportsUnavailableWithoutCrash() {
         assertFalse(RustCore.available)
-        assertNull(RustCore.lunarFromSolar(29, 1, 2025, 8.0))
-        val (sunHandled, sunResult) = RustCore.sunRiseSet(80, 39.9, 116.4, 480)
-        assertFalse(sunHandled)
-        assertNull(sunResult)
         assertFalse(RustCore.sampleSystemStats("/data", false, LongArray(5)))
     }
 }

@@ -6,10 +6,8 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,32 +108,9 @@ class StatsTextTest {
 }
 
 class SystemStatsMonitorTest {
-    @Test fun parsesAggregateCpuStatLineCleanly() {
-        val parsed = SystemStatsMonitor.parseProcStatCpuLine("cpu  100 10 40 800 20 15 15 0 0 0")
-        assertArrayEquals(longArrayOf(1000L, 820L), parsed)
-        val fourFields = SystemStatsMonitor.parseProcStatCpuLine("cpu\t50  25 25 900  ")
-        assertArrayEquals(longArrayOf(1000L, 900L), fourFields)
-    }
-
-    @Test fun rejectsMalformedProcStatLines() {
-        assertNull(SystemStatsMonitor.parseProcStatCpuLine(null))
-        assertNull(SystemStatsMonitor.parseProcStatCpuLine("intr 123 456"))
-        assertNull(SystemStatsMonitor.parseProcStatCpuLine("cpu 10 20"))
-        assertNull(SystemStatsMonitor.parseProcStatCpuLine("cpu a b c d"))
-    }
-
     @Test fun smoothsCpuWithExpectedWeighting() {
         assertEquals(40, SystemStatsMonitor.smoothCpu(-1, 40))
         assertEquals(36, SystemStatsMonitor.smoothCpu(20, 60))
-    }
-
-    @Test fun parsesProcStatBytesZeroAlloc() {
-        val raw = "cpu  100 10 40 800 20 15 15 0 0 0\ncpu0 50 5 20 400 10 8 7\n".toByteArray(Charsets.US_ASCII)
-        val out = LongArray(2)
-        assertTrue(SystemStatsMonitor.parseProcStatCpuBytes(raw, raw.size, out))
-        assertArrayEquals(longArrayOf(1000L, 820L), out)
-        val bad = "intr 123 456\n".toByteArray(Charsets.US_ASCII)
-        assertFalse(SystemStatsMonitor.parseProcStatCpuBytes(bad, bad.size, out))
     }
 }
 
