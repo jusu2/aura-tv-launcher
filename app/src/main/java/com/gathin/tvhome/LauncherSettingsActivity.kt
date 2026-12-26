@@ -760,8 +760,8 @@ class LauncherSettingsActivity : Activity() {
         else -> getString(R.string.wallpaper_none)
     }
 
-    private fun activateLocalSourceNow() {
-        selectWallpaperSource(UniversalWallpaperEngine.SOURCE_LOCAL)
+    private fun activateLocalSourceNow(pinnedFileName: String? = null) {
+        selectWallpaperSource(UniversalWallpaperEngine.SOURCE_LOCAL, choiceValue = pinnedFileName)
         toast(R.string.wallpaper_applied)
     }
 
@@ -896,7 +896,7 @@ internal class LocalVideoSettingsController(
     private val activity: Activity,
     private val choices: SharedPreferences,
     private val summaryView: TextView?,
-    private val activateLocalSourceNow: () -> Unit
+    private val activateLocalSourceNow: (String?) -> Unit
 ) {
     private val ioLane = LatestTaskExecutor.on(AppExecutors.io())
     private var downloadActive = false
@@ -947,7 +947,7 @@ internal class LocalVideoSettingsController(
             add(activity.getString(R.string.local_video_cache_plugin)) { startPluginVideoCache(preferred) }
         }
         if (stats.managedCount > 0) {
-            add(activity.getString(R.string.local_video_use_now), activateLocalSourceNow)
+            add(activity.getString(R.string.local_video_use_now)) { activateLocalSourceNow(null) }
             add(activity.getString(R.string.local_video_manage_cached, stats.managedCount, stats.managedBytes / (1024.0 * 1024.0))) {
                 openCachedVideosAsync(stats)
             }
@@ -976,7 +976,7 @@ internal class LocalVideoSettingsController(
                     .setTitle(R.string.local_video_browse_presets)
                     .setItems(labels) { _, which ->
                         val picked = presets.getOrNull(which) ?: return@setItems
-                        if (cached[which]) activateLocalSourceNow()
+                        if (cached[which]) activateLocalSourceNow(LocalVideoWallpaperManager.cachedFileName(picked.url))
                         else startSingleVideoDownload(picked.url, activity.getString(picked.titleRes))
                     }
                     .setNegativeButton(android.R.string.cancel, null)
@@ -1069,9 +1069,10 @@ internal class LocalVideoSettingsController(
             downloadStatus = activity.getString(R.string.local_video_row_progress, itemTitle, percent)
             summaryView?.text = downloadStatus
         }
-        override fun onSuccess(file: File, itemTitle: String) = finishDownload(
-            activity.getString(R.string.local_video_download_done, itemTitle), Toast.LENGTH_SHORT
-        )
+        override fun onSuccess(file: File, itemTitle: String) {
+            finishDownload(activity.getString(R.string.local_video_download_done, itemTitle), Toast.LENGTH_SHORT)
+            if (!activity.isFinishing && !activity.isDestroyed) activateLocalSourceNow(file.name)
+        }
         override fun onError(message: String) = finishDownload(message, Toast.LENGTH_LONG)
     }
 

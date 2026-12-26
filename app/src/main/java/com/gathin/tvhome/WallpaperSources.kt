@@ -722,9 +722,15 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
         localLoader.executeLatest {
             if (closed) return@executeLatest
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-            val files = ArrayList(config.wallpapers)
-            if (!prefs.contains(Config.WALLPAPER_CHOICE_KEY) && (prefs.contains(KEY_WALLPAPER_SOURCE) || files.isEmpty())) {
-                for (f in WallpaperRotation.allAvailable(context, null)) if (f !in files) files.add(f)
+            val pinned = prefs.getString(Config.WALLPAPER_CHOICE_KEY, null)
+            val files = if (pinned != null) {
+                ArrayList(WallpaperRotation.chosen(WallpaperRotation.allAvailable(context, null), config.wallpaper, pinned).orEmpty())
+            } else {
+                ArrayList(config.wallpapers).apply {
+                    if (prefs.contains(KEY_WALLPAPER_SOURCE) || isEmpty()) {
+                        for (f in WallpaperRotation.allAvailable(context, null)) if (f !in this) add(f)
+                    }
+                }
             }
             val pool = if (mood != null) WallpaperMood.select(files, config.wallpaperMoods, mood) else files
             val prev = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE).getString("image", "").orEmpty()
