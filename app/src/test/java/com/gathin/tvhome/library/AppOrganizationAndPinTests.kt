@@ -1,6 +1,6 @@
 package com.gathin.tvhome.library
 
-import com.gathin.tvhome.AppCustomizationManager
+import com.gathin.tvhome.icons.AppCustomizationManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

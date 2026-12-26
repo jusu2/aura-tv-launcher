@@ -89,7 +89,7 @@
                     android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
-            <com.gathin.tvhome.InlineStepperTrackView
+            <com.gathin.tvhome.settings.InlineStepperTrackView
                 android:id="@+id/cardCornerRadiusTrack"
                 android:layout_width="match_parent"
                 android:layout_height="16dp"
@@ -126,7 +126,7 @@
                     android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
-            <com.gathin.tvhome.InlineStepperTrackView
+            <com.gathin.tvhome.settings.InlineStepperTrackView
                 android:id="@+id/dockTransparencyTrack"
                 android:layout_width="match_parent"
                 android:layout_height="16dp"
@@ -163,7 +163,7 @@
                     android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
-            <com.gathin.tvhome.InlineStepperTrackView
+            <com.gathin.tvhome.settings.InlineStepperTrackView
                 android:id="@+id/cardSpacingTrack"
                 android:layout_width="match_parent"
                 android:layout_height="16dp"

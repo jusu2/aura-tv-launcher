@@ -1,5 +1,8 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.platform.StatsText
+import com.gathin.tvhome.platform.VpnBadge
+import com.gathin.tvhome.platform.SystemStatsMonitor
 import android.content.ComponentCallbacks2
 import com.gathin.tvhome.core.AppExecutors
 import java.util.Locale

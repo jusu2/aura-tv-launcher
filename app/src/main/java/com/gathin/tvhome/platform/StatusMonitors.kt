@@ -1,5 +1,8 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.platform
 
+import com.gathin.tvhome.LatestTaskExecutor
+import com.gathin.tvhome.R
+import com.gathin.tvhome.RustCore
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Canvas

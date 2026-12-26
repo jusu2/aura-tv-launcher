@@ -1,5 +1,7 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.wallpaper.WallpaperRotation
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

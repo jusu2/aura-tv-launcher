@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.motion.Motion
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap

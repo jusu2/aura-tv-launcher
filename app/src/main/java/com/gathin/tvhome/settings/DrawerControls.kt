@@ -1,7 +1,12 @@
 @file:JvmName("DrawerControls")
 
-package com.gathin.tvhome
+package com.gathin.tvhome.settings
 
+import com.gathin.tvhome.R
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionTransitions
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -312,7 +317,7 @@ internal class SettingsDrawerNavigator(private val density: Float) {
             outgoing.animate()
                 .alpha(0f)
                 .translationX(travelOut)
-                .setDuration(150L)
+                .setDuration(Motion.duration(false, Motion.DRAWER_PAGE_OUT_MS).toLong())
                 .setInterpolator(Motion.DECEL_CRISP)
                 .withEndAction {
                     if (gen == transitionGen && state.current() != from) {
@@ -326,8 +331,8 @@ internal class SettingsDrawerNavigator(private val density: Float) {
 
         incoming.visibility = View.VISIBLE
         incoming.bringToFront()
-        incoming.alpha = 0f; incoming.translationX = travelIn
-        incoming.animate().alpha(1f).setDuration(190L).setInterpolator(Motion.DECEL_SOFT).start()
+        incoming.translationX = travelIn
+        MotionTransitions.fadeTo(incoming, 1f, Motion.DRAWER_PAGE_IN_MS, animate = true, startAlpha = 0f)
         pageSpring(incoming).apply { setStartValue(travelIn); animateToFinalPosition(0f) }
         focusView(incoming, focusTarget)
     }

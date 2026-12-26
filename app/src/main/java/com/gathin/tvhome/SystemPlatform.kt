@@ -1,5 +1,8 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.motion.FocusMotion
+import com.gathin.tvhome.wallpaper.WallpaperCaptions
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException

@@ -2,6 +2,7 @@
 
 package com.gathin.tvhome
 
+import com.gathin.tvhome.icons.AppCustomizationManager
 import android.app.Application
 import android.content.Context
 import android.os.UserManager

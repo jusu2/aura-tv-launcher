@@ -1,5 +1,6 @@
 package com.gathin.tvhome.home
 
+import com.gathin.tvhome.MainActivity
 /**
  * Explicit, pure JVM-testable state machine replacing implicit boolean flag soup in `MainActivity`.
  * Enforces deterministic lifecycle phase and focus-restoration invariants across out-of-order

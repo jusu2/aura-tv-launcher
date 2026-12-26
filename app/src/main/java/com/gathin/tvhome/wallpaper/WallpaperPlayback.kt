@@ -1,7 +1,18 @@
 @file:JvmName("WallpaperPlayback")
 
-package com.gathin.tvhome
+package com.gathin.tvhome.wallpaper
 
+import com.gathin.tvhome.AuraLog
+import com.gathin.tvhome.LatestTaskExecutor
+import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.glass.UiFont
+import com.gathin.tvhome.Config
+import com.gathin.tvhome.R
+import com.gathin.tvhome.RustCore
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionTransitions
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
@@ -531,9 +542,9 @@ internal class WallpaperPlayer(
                 image.visibility = View.VISIBLE; show(decoded.bitmap); notifyMediaActive(true)
                 if (fadeIn && active) {
                     image.alpha = 0f; updateBackdropCoverage()
-                    image.animate().alpha(1f).setDuration(320).setListener(endOnce {
+                    MotionTransitions.fadeTo(image, 1f, Motion.WALLPAPER_FADE_IN_MS, animate = true) {
                         if (!closed && req == mediaGeneration) { image.alpha = 1f; updateBackdropCoverage() }
-                    }).start()
+                    }
                 } else { image.alpha = 1f; updateBackdropCoverage() }
                 publishBackdrop(decoded.backdrop)
                 recordShown(file.absolutePath)
@@ -603,9 +614,9 @@ internal class WallpaperPlayer(
             updateBackdropCoverage()
         }
         if (!animate || !active) { finishHide(); return }
-        image.animate().alpha(0f).setDuration(420).setListener(endOnce {
+        MotionTransitions.fadeTo(image, 0f, Motion.WALLPAPER_FADE_OUT_MS, animate = true) {
             if (!closed && gen == mediaGeneration && currentMediaVideo) finishHide()
-        }).start()
+        }
     }
 
     fun retainImageForRecreation(): Retained {

@@ -1,5 +1,9 @@
-package com.gathin.tvhome
-
+package com.gathin.tvhome.platform
+import com.gathin.tvhome.ClockActivity
+import com.gathin.tvhome.HomeKeyService
+import com.gathin.tvhome.InputKeyService
+import com.gathin.tvhome.MainActivity
+import com.gathin.tvhome.SystemSettings
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ActivityNotFoundException

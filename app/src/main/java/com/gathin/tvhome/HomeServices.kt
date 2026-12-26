@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.platform.RemoteKeys
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo

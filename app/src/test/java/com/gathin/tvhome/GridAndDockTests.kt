@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.glass.DockDecoration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

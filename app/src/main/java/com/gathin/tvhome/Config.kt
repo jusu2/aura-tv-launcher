@@ -1,5 +1,12 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.wallpaper.WallpaperPolicy
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.settings.SettingsDiff
+import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
+import com.gathin.tvhome.wallpaper.WallpaperMood
+import com.gathin.tvhome.wallpaper.WallpaperRotation
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color

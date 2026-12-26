@@ -1,5 +1,7 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.wallpaper.MediaDecoder
+import com.gathin.tvhome.wallpaper.MediaUrl
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -29,6 +31,13 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextClock
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionTransitions
+import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
+import com.gathin.tvhome.wallpaper.WallpaperMood
+import com.gathin.tvhome.wallpaper.WallpaperPrefs
+import com.gathin.tvhome.wallpaper.WallpaperRotation
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -158,7 +167,7 @@ class SculptedClock @JvmOverloads constructor(
         }
     }
     private val transition = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 380; interpolator = Motion.ROW_CURVE
+        duration = Motion.duration(false, Motion.CLOCK_DIGIT_MS).toLong(); interpolator = Motion.ROW_CURVE
         addUpdateListener { progress = it.animatedFraction; invalidate() }
     }
 
@@ -297,7 +306,10 @@ internal class ClockScene(root: View) {
 
     fun start() {
         content.alpha = 0f
-        content.post { placeClock(); content.animate().alpha(1f).setDuration(1200).start() }
+        content.post {
+            placeClock()
+            MotionTransitions.fadeTo(content, 1f, Motion.CLOCK_DREAM_FADE_IN_MS, animate = true)
+        }
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, MOVE_MS)
         if (wallpaperFile != null && !wallpaperShown) loadWallpaper()
@@ -305,7 +317,8 @@ internal class ClockScene(root: View) {
 
     fun stop() {
         handler.removeCallbacksAndMessages(null)
-        content.animate().cancel()
+        MotionTransitions.cancel(content)
+        glowAnimator?.cancel()
         wallpaperGeneration++
         val layer = ambient.drawable as? LayerDrawable
         val bmp = (layer?.getDrawable(0) as? BitmapDrawable)?.bitmap
@@ -378,9 +391,11 @@ internal class ClockScene(root: View) {
     }
 
     private fun moveClock() {
-        content.animate().alpha(0f).setDuration(900).withLayer().withEndAction {
-            placeClock(); content.animate().alpha(1f).setDuration(1200).withLayer().start()
-        }.start()
+        // Zero .withLayer() offscreen FBO allocation: direct RenderNode alpha transition via MotionTransitions.
+        MotionTransitions.fadeTo(content, 0f, Motion.CLOCK_DREAM_FADE_OUT_MS, animate = true) {
+            placeClock()
+            MotionTransitions.fadeTo(content, 1f, Motion.CLOCK_DREAM_FADE_IN_MS, animate = true)
+        }
     }
 
     private fun placeClock() {
@@ -393,14 +408,15 @@ internal class ClockScene(root: View) {
         }
     }
 
+    private var glowAnimator: ValueAnimator? = null
+
     private fun shiftGlow() {
         if (wallpaperShown) return
         val from = glowColor
         colorIndex = (colorIndex + 1) % PALETTE.size
         val to = PALETTE[colorIndex]
-        for (i in 1..GLOW_STEPS) {
-            val mixed = ColorEngine.lerpArgb(from, to, i.toFloat() / GLOW_STEPS)
-            handler.postDelayed({ setGlow(mixed) }, i * GLOW_STEP_MS)
+        glowAnimator = MotionTransitions.animateColor(glowAnimator, GLOW_BLEND_MS) { f ->
+            setGlow(ColorEngine.lerpArgb(from, to, f))
         }
     }
 
@@ -413,8 +429,7 @@ internal class ClockScene(root: View) {
 
     companion object {
         private const val MOVE_MS = 60_000L
-        private const val GLOW_STEPS = 16
-        private const val GLOW_STEP_MS = 500L
+        private const val GLOW_BLEND_MS = 8000
         private val PALETTE = intArrayOf(0xFF2B5CFF.toInt(), 0xFF00A39A.toInt(), 0xFF8A3FFC.toInt(), 0xFFE0661B.toInt(), 0xFFD6336C.toInt())
 
         private fun decode(file: File, screenW: Int, screenH: Int): Bitmap? =

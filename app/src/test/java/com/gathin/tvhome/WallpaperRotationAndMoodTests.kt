@@ -1,5 +1,14 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.wallpaper.MediaUrl
+import com.gathin.tvhome.wallpaper.WallpaperCarousel
+import com.gathin.tvhome.wallpaper.WallpaperPolicy
+import com.gathin.tvhome.wallpaper.WallpaperRequests
+import com.gathin.tvhome.wallpaper.PluginWallpaperManager
+import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
+import com.gathin.tvhome.wallpaper.WallpaperCaptions
+import com.gathin.tvhome.wallpaper.WallpaperMood
+import com.gathin.tvhome.wallpaper.WallpaperRotation
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

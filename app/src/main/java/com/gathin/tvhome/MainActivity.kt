@@ -1,5 +1,31 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.platform.RemoteKeys
+import com.gathin.tvhome.cards.CardFeature
+import com.gathin.tvhome.cards.CardPromptController
+import com.gathin.tvhome.cards.Cards
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.DockDecoration
+import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.glass.GlassView
+import com.gathin.tvhome.glass.TopFade
+import com.gathin.tvhome.home.HeaderTintController
+import com.gathin.tvhome.home.HeroShelfController
+import com.gathin.tvhome.home.ReorderController
+import com.gathin.tvhome.home.TopBarController
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.icons.TileMenuController
+import com.gathin.tvhome.library.AppLibraryDialog
+import com.gathin.tvhome.motion.FocusHighlight
+import com.gathin.tvhome.motion.FocusMotion
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.platform.InputSourceController
+import com.gathin.tvhome.platform.NetworkStatus
+import com.gathin.tvhome.platform.SystemStatsMonitor
+import com.gathin.tvhome.settings.SettingsDiff
+import com.gathin.tvhome.wallpaper.BackdropController
+import com.gathin.tvhome.wallpaper.WallpaperPlayer
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -181,6 +207,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             )
         }
         super.onCreate(savedInstanceState)
+        Motion.syncDisplayRefreshRate(this)
         AuraLog.init(this)
         AppCustomizationManager.preloadAsync(this)
         setContentView(R.layout.activity_main)

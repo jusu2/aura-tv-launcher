@@ -1,5 +1,19 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.icons
 
+import com.gathin.tvhome.AppAdapter
+import com.gathin.tvhome.ArtworkBudget
+import com.gathin.tvhome.Config
+import com.gathin.tvhome.HomeKeyService
+import com.gathin.tvhome.R
+import com.gathin.tvhome.SystemSettings
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.glass.TileRimDrawable
+import com.gathin.tvhome.library.LibraryApps
+import com.gathin.tvhome.motion.FocusMotion
+import com.gathin.tvhome.motion.LaunchMotion
+import com.gathin.tvhome.motion.Motion
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -26,7 +40,6 @@ import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.MemoryCleaner
-import com.gathin.tvhome.icons.TileArtworkEngine
 import com.gathin.tvhome.library.AppOrganization
 import com.gathin.tvhome.library.AppPinLock
 import org.json.JSONException

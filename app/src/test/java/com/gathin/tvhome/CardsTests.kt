@@ -1,5 +1,7 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.cards.CardFeature
+import com.gathin.tvhome.cards.Cards
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

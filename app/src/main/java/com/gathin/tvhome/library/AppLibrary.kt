@@ -1,5 +1,21 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.library
 
+import com.gathin.tvhome.LatestTaskExecutor
+import com.gathin.tvhome.cards.Cards
+import com.gathin.tvhome.AppAdapter
+import com.gathin.tvhome.ArtworkBudget
+import com.gathin.tvhome.Config
+import com.gathin.tvhome.R
+import com.gathin.tvhome.SystemSettings
+import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.glass.GlassView
+import com.gathin.tvhome.glass.UiFont
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.motion.FocusHighlight
+import com.gathin.tvhome.motion.FocusMotion
+import com.gathin.tvhome.motion.LaunchMotion
+import com.gathin.tvhome.motion.Motion
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -34,8 +50,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.gathin.tvhome.library.AppOrganization
-import com.gathin.tvhome.library.AppPinLock
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream

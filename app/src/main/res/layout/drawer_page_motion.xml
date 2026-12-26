@@ -55,7 +55,7 @@
                     android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />
             </LinearLayout>
-            <com.gathin.tvhome.GlassSwitchView
+            <com.gathin.tvhome.settings.GlassSwitchView
                 android:id="@+id/animationsSwitch"
                 android:layout_width="44dp"
                 android:layout_height="25dp" />
@@ -86,7 +86,7 @@
                     android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />
             </LinearLayout>
-            <com.gathin.tvhome.GlassSwitchView
+            <com.gathin.tvhome.settings.GlassSwitchView
                 android:id="@+id/advancedSwitch"
                 android:layout_width="44dp"
                 android:layout_height="25dp" />
@@ -124,7 +124,7 @@
                     android:fontFeatureSettings="tnum"
                     android:textSize="12sp" />
             </LinearLayout>
-            <com.gathin.tvhome.InlineStepperTrackView
+            <com.gathin.tvhome.settings.InlineStepperTrackView
                 android:id="@+id/cardFocusScaleTrack"
                 android:layout_width="match_parent"
                 android:layout_height="16dp"

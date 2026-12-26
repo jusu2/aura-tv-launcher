@@ -1,7 +1,12 @@
 @file:JvmName("WallpaperSources")
 
-package com.gathin.tvhome
+package com.gathin.tvhome.wallpaper
 
+import com.gathin.tvhome.AuraLog
+import com.gathin.tvhome.LatestTaskExecutor
+import com.gathin.tvhome.Config
+import com.gathin.tvhome.R
+import com.gathin.tvhome.ThemeFiles
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent

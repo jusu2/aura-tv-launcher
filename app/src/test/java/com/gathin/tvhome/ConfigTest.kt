@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

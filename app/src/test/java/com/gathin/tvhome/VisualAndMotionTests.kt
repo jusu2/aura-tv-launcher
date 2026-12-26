@@ -1,5 +1,13 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.OpticalGlass
+import com.gathin.tvhome.glass.TopFade
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.motion.DisplayRefreshProfile
+import com.gathin.tvhome.motion.FocusAnchor
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.TileMotion
 import androidx.dynamicanimation.animation.SpringForce
 import androidx.dynamicanimation.animation.SpringFrames
 import org.junit.Assert.assertEquals
@@ -197,6 +205,30 @@ class MotionTest {
             com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 100) >
                 com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 85)
         )
+    }
+
+    @Test fun displayRefreshProfileAdaptsPhysicsFor30Hz60Hz120Hz() {
+        assertEquals(DisplayRefreshProfile.LOW_30HZ, DisplayRefreshProfile.classify(30f))
+        assertEquals(DisplayRefreshProfile.LOW_30HZ, DisplayRefreshProfile.classify(29.97f))
+        assertEquals(DisplayRefreshProfile.STANDARD_60HZ, DisplayRefreshProfile.classify(60f))
+        assertEquals(DisplayRefreshProfile.HIGH_120HZ, DisplayRefreshProfile.classify(120f))
+        assertEquals(DisplayRefreshProfile.STANDARD_60HZ, DisplayRefreshProfile.classify(0f))
+
+        // 30Hz damps micro-overshoot jitter and prevents ultra-short sub-5-frame cuts.
+        assertTrue(DisplayRefreshProfile.LOW_30HZ.adaptDamping(0.82f, true) >= 0.94f)
+        assertEquals(1f, DisplayRefreshProfile.LOW_30HZ.adaptDamping(0.82f, false), 0.001f)
+        assertTrue(DisplayRefreshProfile.LOW_30HZ.adaptDurationMs(200) > 200)
+        assertEquals(200, DisplayRefreshProfile.STANDARD_60HZ.adaptDurationMs(200))
+        assertTrue(DisplayRefreshProfile.HIGH_120HZ.adaptDurationMs(200) < 200)
+
+        try {
+            Motion.configureDisplayRefreshRate(30f)
+            assertEquals(DisplayRefreshProfile.LOW_30HZ, Motion.refreshProfile)
+            assertTrue(Motion.duration(false, Motion.HERO_GLIDE_MS) > Motion.HERO_GLIDE_MS)
+            assertEquals(Motion.REDUCED_MS, Motion.duration(true, Motion.HERO_GLIDE_MS))
+        } finally {
+            Motion.configureDisplayRefreshRate(60f)
+        }
     }
 
     @Test fun edgeBumpAndSpatialDepthMathAreSignedAndBounded() {

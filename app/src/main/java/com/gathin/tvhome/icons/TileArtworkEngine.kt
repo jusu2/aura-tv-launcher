@@ -1,5 +1,7 @@
 package com.gathin.tvhome.icons
 
+import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.OpticalGlass
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -21,9 +23,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.DisplayMetrics
-import com.gathin.tvhome.AppCustomizationManager
-import com.gathin.tvhome.ColorEngine
-import com.gathin.tvhome.OpticalGlass
 import kotlin.math.roundToInt
 
 /**

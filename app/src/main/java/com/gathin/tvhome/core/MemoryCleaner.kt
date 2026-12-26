@@ -1,5 +1,7 @@
 package com.gathin.tvhome.core
 
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentName
@@ -8,11 +10,9 @@ import android.content.Intent
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
-import com.gathin.tvhome.AppCustomizationManager
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
 import com.gathin.tvhome.RustCore
-import com.gathin.tvhome.UniversalWallpaperEngine
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**

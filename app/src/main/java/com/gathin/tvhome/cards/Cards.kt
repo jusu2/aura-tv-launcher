@@ -1,5 +1,5 @@
-package com.gathin.tvhome
-
+package com.gathin.tvhome.cards
+import com.gathin.tvhome.R
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent

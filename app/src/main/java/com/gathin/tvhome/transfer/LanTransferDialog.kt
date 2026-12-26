@@ -1,5 +1,7 @@
 package com.gathin.tvhome.transfer
 
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.motion.FocusMotion
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -13,8 +15,6 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.gathin.tvhome.FocusMotion
-import com.gathin.tvhome.GlassSurface
 import com.gathin.tvhome.R
 import java.io.File
 

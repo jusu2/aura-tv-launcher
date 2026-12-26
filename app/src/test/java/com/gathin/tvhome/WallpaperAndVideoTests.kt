@@ -1,5 +1,12 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.wallpaper.MediaLimits
+import com.gathin.tvhome.wallpaper.MediaUrl
+import com.gathin.tvhome.wallpaper.VideoPrepareState
+import com.gathin.tvhome.wallpaper.VideoResumePoint
+import com.gathin.tvhome.wallpaper.WallpaperCache
+import com.gathin.tvhome.wallpaper.WallpaperSize
+import com.gathin.tvhome.wallpaper.LocalVideoWallpaperManager
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

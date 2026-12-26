@@ -1,4 +1,4 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.glass
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -18,6 +18,9 @@ import android.view.View
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.recyclerview.widget.RecyclerView
+import com.gathin.tvhome.AppAdapter
+import com.gathin.tvhome.R
+import com.gathin.tvhome.motion.Motion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -37,7 +40,7 @@ open class DockDecoration constructor(
     private val singleRow: Boolean,
     bandAll: Boolean,
     private val rowsBelowDock: Int = 0,
-    private var cardCornerRadiusDp: Int = 14
+    private var cardCornerRadiusDp: Int = 22
 ) : RecyclerView.ItemDecoration() {
 
     private val bandAll = singleRow && bandAll
@@ -64,7 +67,6 @@ open class DockDecoration constructor(
     private fun requirePageSpring(): SpringAnimation =
         pageSpring ?: SpringAnimation(this, PAGE_PROP).also { Motion.configureDockPage(it); pageSpring = it }
 
-    // Cold optical obsidian glass prevents warm blurred wallpapers from turning muddy brown-grey.
     private val bandGradient = LinearGradient(
         0f, 0f, 0f, 1f,
         if (lightGlass) 0xA8111620.toInt() else if (translucent) 0x94121620.toInt() else 0xF210141C.toInt(),
@@ -116,7 +118,7 @@ open class DockDecoration constructor(
     private var targetPoolRgb = -1
     private var lastFilterRgb = -1
     private val poolAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = Motion.DOCK_POOL_COLOR_MS.toLong(); interpolator = Motion.DECEL_SOFT
+        duration = Motion.duration(false, Motion.DOCK_POOL_COLOR_MS).toLong(); interpolator = Motion.DECEL_SOFT
         addUpdateListener {
             if (startPoolRgb >= 0 && targetPoolRgb >= 0) {
                 currentPoolRgb = ColorEngine.lerpArgb(0xFF000000.toInt() or startPoolRgb, 0xFF000000.toInt() or targetPoolRgb, it.animatedFraction) and 0xFFFFFF
@@ -142,7 +144,6 @@ open class DockDecoration constructor(
     private var observedParent: View? = null
     private val backdropLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> backdropDirty = true }
 
-    // Pre-baked offscreen slab (frosted backdrop + vertical band + crisp edge) & 32 KB radial glow blob.
     private var slabCache: Bitmap? = null
     private var slabW = 0
     private var slabH = 0
@@ -205,6 +206,7 @@ open class DockDecoration constructor(
             targetPoolRgb = nextRgb
             if (animate && currentPoolRgb >= 0) {
                 startPoolRgb = currentPoolRgb
+                poolAnimator.duration = Motion.duration(false, Motion.DOCK_POOL_COLOR_MS).toLong()
                 poolAnimator.start()
             } else {
                 startPoolRgb = nextRgb; currentPoolRgb = nextRgb
@@ -286,7 +288,6 @@ open class DockDecoration constructor(
         if (drawBand) {
             val slab = ensureSlabCache(parent, radius)
             if (slab != null) c.drawBitmap(slab, null, rect, slabPaint)
-            // Full-resolution Fresnel hairline rim drawn directly over the half-res frosted slab (75% less VRAM, 100% crisp border).
             val halfStroke = edge.strokeWidth * 0.5f
             edgeRect.set(rect.left + halfStroke, rect.top + halfStroke, rect.right - halfStroke, rect.bottom - halfStroke)
             edgeMatrix.setScale(1f, maxOf(1f, edgeRect.height()))
@@ -318,7 +319,6 @@ open class DockDecoration constructor(
         ) {
             return existing
         }
-        // Half-resolution pre-baked fill cuts CPU+GPU dock VRAM by 4x (75%) with zero visual loss on blurred glass.
         val bw = maxOf(2, w / 2); val bh = maxOf(2, h / 2)
         val bmp = if (existing != null && !existing.isRecycled && existing.width == bw && existing.height == bh) {
             existing.eraseColor(0); existing

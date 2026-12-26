@@ -1,5 +1,8 @@
 package com.gathin.tvhome.library
 
+import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.motion.Motion
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -15,10 +18,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.gathin.tvhome.AppCustomizationManager
-import com.gathin.tvhome.GlassSurface
-import com.gathin.tvhome.Motion
 import com.gathin.tvhome.R
+import com.gathin.tvhome.glass.GlassDialogBuilder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -123,7 +124,7 @@ object AppPinLock {
             subtitle = activity.getString(R.string.pin_enter_hint),
             verifyAgainstStored = true
         ) {
-            com.gathin.tvhome.GlassDialogBuilder(activity)
+            GlassDialogBuilder(activity)
                 .setTitle(R.string.app_lock_title)
                 .setItems(
                     arrayOf(

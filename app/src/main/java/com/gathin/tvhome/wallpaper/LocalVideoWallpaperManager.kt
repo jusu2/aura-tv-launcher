@@ -1,5 +1,6 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.wallpaper
 
+import com.gathin.tvhome.R
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log

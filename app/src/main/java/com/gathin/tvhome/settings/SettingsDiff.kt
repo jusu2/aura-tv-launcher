@@ -1,5 +1,7 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.settings
 
+import com.gathin.tvhome.Config
+import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
 /**
  * Classifies launcher Config diffs into NONE, HOT_RELOAD, or RECREATE.
  * Structural equality is derived automatically from Config's data-class fields so adding any new

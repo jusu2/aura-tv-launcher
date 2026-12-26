@@ -1,4 +1,4 @@
-package com.gathin.tvhome
+package com.gathin.tvhome.glass
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.Log
+import com.gathin.tvhome.RustCore
 import kotlin.math.roundToInt
 
 /** Zero-churn color extraction & tone-mapping facade; heavy pixel analysis is owned exclusively by [RustCore]. */

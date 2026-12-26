@@ -1,21 +1,8 @@
-@file:JvmName("MotionKit")
-
-package com.gathin.tvhome
+package com.gathin.tvhome.motion
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.LinearGradient
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.drawable.Drawable
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -31,11 +18,47 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.RecyclerView
-import java.lang.ref.WeakReference
+import com.gathin.tvhome.Config
+import com.gathin.tvhome.R
+import com.gathin.tvhome.glass.ColorEngine
+import kotlin.math.roundToInt
 
-/** Unified TV motion language: harmonic spring natural frequencies (60Hz & 30Hz smooth) and layer choreography. */
+/**
+ * Hardware refresh-rate physics profile detected once from the TV's active display mode.
+ * - LOW_30HZ (e.g. 4K/30Hz HDMI): damps micro-overshoot jitter and prevents sub-5-frame cuts.
+ * - STANDARD_60HZ: harmonic baseline.
+ * - HIGH_120HZ: slightly crisper settling to leverage high-refresh panels.
+ */
+internal enum class DisplayRefreshProfile(val durationMultiplier: Float, val minDamping: Float) {
+    LOW_30HZ(1.12f, 0.94f),
+    STANDARD_60HZ(1.00f, 0.0f),
+    HIGH_120HZ(0.92f, 0.0f);
+
+    fun adaptDamping(baseDamping: Float, allowOvershoot: Boolean): Float = when {
+        !allowOvershoot -> 1f
+        minDamping > 0f -> maxOf(baseDamping, minDamping)
+        else -> baseDamping
+    }
+
+    fun adaptDurationMs(baseMs: Int): Int =
+        if (baseMs <= 0) 0 else (baseMs * durationMultiplier).roundToInt().coerceAtLeast(16)
+
+    companion object {
+        fun classify(refreshRateHz: Float): DisplayRefreshProfile = when {
+            refreshRateHz <= 0f || refreshRateHz.isNaN() -> STANDARD_60HZ
+            refreshRateHz <= 38f -> LOW_30HZ
+            refreshRateHz >= 85f -> HIGH_120HZ
+            else -> STANDARD_60HZ
+        }
+    }
+}
+
+/**
+ * Global Unified Motion Engine: single source of truth for all spring constants, duration tokens,
+ * hardware refresh-rate adaptation, and layer choreography across the entire launcher.
+ */
 internal object Motion {
-    // Harmonic lock: tile scale/lift and focus bezel share identical natural frequency & damping ratio.
+    // Harmonic lock: focused tile scale/lift & focus bezel share identical natural frequency & damping ratio.
     const val FOCUS_STIFFNESS = 420f
     const val FOCUS_DAMPING = 0.88f
     const val HIGHLIGHT_OVERSHOOT_STIFFNESS_ADV = 420f
@@ -68,6 +91,8 @@ internal object Motion {
     const val DEPTH_PUSHBACK_DAMPING = 0.94f
     const val DEPTH_PUSHBACK_SCALE = 0.968f
     const val DEPTH_PUSHBACK_SHIFT_DP = 12f
+
+    // Unified duration tokens (no scattered magic millisecond constants elsewhere).
     const val ROW_MS = 320
     const val FOCUS_FADE_IN_MS = 180
     const val FOCUS_FADE_OUT_MS = 160
@@ -84,6 +109,22 @@ internal object Motion {
     const val DIALOG_REVEAL_MS = 180
     const val DRAWER_ENTER_MS = 250
     const val DRAWER_EXIT_MS = 180
+    const val DRAWER_PAGE_OUT_MS = 150
+    const val DRAWER_PAGE_IN_MS = 190
+    const val HERO_REVEAL_MS = 260
+    const val HERO_GLIDE_MS = 220
+    const val HERO_SETTLE_MS = 180
+    const val HERO_HIDE_MS = 160
+    const val AMBIENT_REVEAL_MS = 480
+    const val AMBIENT_BLEND_MS = 420
+    const val AMBIENT_FADE_MS = 280
+    const val HERO_ART_FADE_MS = 360
+    const val WALLPAPER_FADE_IN_MS = 320
+    const val WALLPAPER_FADE_OUT_MS = 420
+    const val HEADER_TINT_MS = 450
+    const val CLOCK_DIGIT_MS = 380
+    const val CLOCK_DREAM_FADE_OUT_MS = 900
+    const val CLOCK_DREAM_FADE_IN_MS = 1200
     const val REDUCED_MS = 90
     const val REDUCED_STIFFNESS = 15000f
     const val REDUCED_MIN_CHANGE = 2f
@@ -93,6 +134,22 @@ internal object Motion {
     val DECEL_CRISP: Interpolator = DecelerateInterpolator(1.6f)
     val DECEL_STRONG: Interpolator = DecelerateInterpolator(1.8f)
     val PRESS_CURVE: Interpolator = DecelerateInterpolator(1.5f)
+
+    @Volatile var refreshProfile: DisplayRefreshProfile = DisplayRefreshProfile.STANDARD_60HZ
+        private set
+
+    fun configureDisplayRefreshRate(hz: Float) {
+        refreshProfile = DisplayRefreshProfile.classify(hz)
+    }
+
+    @Suppress("DEPRECATION")
+    fun syncDisplayRefreshRate(context: Context) {
+        val hz = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.display?.refreshRate
+            else context.getSystemService(android.view.WindowManager::class.java)?.defaultDisplay?.refreshRate
+        }.getOrNull() ?: 60f
+        configureDisplayRefreshRate(hz)
+    }
 
     data class Policy(
         val animations: Boolean,
@@ -108,7 +165,8 @@ internal object Motion {
 
     fun configureFocusHighlight(s: SpringAnimation, overshoot: Boolean, adv: Boolean, reduced: Boolean) {
         if (reduced) { reduce(s); return }
-        s.spring = SpringForce().setStiffness(highlightStiffness(overshoot, adv)).setDampingRatio(highlightDamping(overshoot, adv))
+        val damp = refreshProfile.adaptDamping(highlightDamping(overshoot, adv), overshoot)
+        s.spring = SpringForce().setStiffness(highlightStiffness(overshoot, adv)).setDampingRatio(damp)
     }
 
     fun highlightStiffness(overshoot: Boolean, adv: Boolean) =
@@ -118,18 +176,18 @@ internal object Motion {
     fun highlightDamping(overshoot: Boolean, adv: Boolean) =
         if (!overshoot) 1f else if (adv) HIGHLIGHT_OVERSHOOT_DAMPING_ADV else HIGHLIGHT_OVERSHOOT_DAMPING
 
-    fun configureDockStretch(s: SpringAnimation) = spring(s, 0f, 240f, 0.95f, 0.003f)
-    fun configureDockLight(s: SpringAnimation) = spring(s, null, 320f, 0.88f, 0.5f)
-    fun configureDockPage(s: SpringAnimation) = spring(s, null, 360f, 0.86f, 0.005f)
-    fun configureTileTilt(s: SpringAnimation) = spring(s, 0f, 260f, 0.72f, 0.01f)
+    fun configureDockStretch(s: SpringAnimation) = spring(s, 0f, DOCK_STRETCH_STIFFNESS, DOCK_STRETCH_DAMPING, 0.003f)
+    fun configureDockLight(s: SpringAnimation) = spring(s, null, DOCK_LIGHT_STIFFNESS, refreshProfile.adaptDamping(DOCK_LIGHT_DAMPING, true), 0.5f)
+    fun configureDockPage(s: SpringAnimation) = spring(s, null, DOCK_PAGE_STIFFNESS, refreshProfile.adaptDamping(DOCK_PAGE_DAMPING, true), 0.005f)
+    fun configureTileTilt(s: SpringAnimation) = spring(s, 0f, TILE_TILT_STIFFNESS, refreshProfile.adaptDamping(TILE_TILT_DAMPING, true), 0.01f)
     fun configureTileFocus(s: SpringAnimation, bounce: Boolean) =
-        spring(s, 0f, FOCUS_STIFFNESS, if (bounce) FOCUS_DAMPING else 1f, 0.002f)
+        spring(s, 0f, FOCUS_STIFFNESS, refreshProfile.adaptDamping(if (bounce) FOCUS_DAMPING else 1f, bounce), 0.002f)
     fun configureEdgeBump(s: SpringAnimation) =
         spring(s, 0f, EDGE_BUMP_STIFFNESS, EDGE_BUMP_DAMPING, 0.25f)
     fun configureSwitch(s: SpringAnimation) =
-        spring(s, 0f, SWITCH_SPRING_STIFFNESS, SWITCH_SPRING_DAMPING, 0.004f)
+        spring(s, 0f, SWITCH_SPRING_STIFFNESS, refreshProfile.adaptDamping(SWITCH_SPRING_DAMPING, true), 0.004f)
     fun configureStepper(s: SpringAnimation) =
-        spring(s, 0f, STEPPER_SPRING_STIFFNESS, STEPPER_SPRING_DAMPING, 0.002f)
+        spring(s, 0f, STEPPER_SPRING_STIFFNESS, refreshProfile.adaptDamping(STEPPER_SPRING_DAMPING, true), 0.002f)
     fun configureDepthPushback(s: SpringAnimation) =
         spring(s, 0f, DEPTH_PUSHBACK_STIFFNESS, DEPTH_PUSHBACK_DAMPING, 0.002f)
 
@@ -178,7 +236,8 @@ internal object Motion {
         s.minimumVisibleChange = minChange
     }
 
-    fun duration(reduced: Boolean, normalMs: Int) = if (reduced) REDUCED_MS else normalMs
+    fun duration(reduced: Boolean, normalMs: Int): Int =
+        if (reduced) REDUCED_MS else refreshProfile.adaptDurationMs(normalMs)
 
     fun revealPopup(panel: View, offsetPx: Float, pivotY: Float, reduced: Boolean) {
         panel.animate().cancel()
@@ -188,14 +247,12 @@ internal object Motion {
     }
 
     fun fadeInPanel(panel: View, reduced: Boolean) {
-        panel.animate().cancel(); panel.alpha = 0f
-        panel.animate().alpha(1f).setDuration(duration(reduced, DIALOG_REVEAL_MS).toLong())
-            .setInterpolator(DECEL_CRISP).start()
+        MotionTransitions.fadeTo(panel, 1f, DIALOG_REVEAL_MS, animate = true, reduced = reduced, interpolator = DECEL_CRISP, startAlpha = 0f)
     }
 
     fun revealDrawer(scrim: View?, drawer: View?, animate: Boolean, reduced: Boolean, rtl: Boolean) {
-        scrim?.animate()?.withEndAction(null)?.cancel()
-        drawer?.animate()?.withEndAction(null)?.cancel()
+        MotionTransitions.cancel(scrim)
+        MotionTransitions.cancel(drawer)
         cancelDrawerSprings(drawer)
         if (!animate) {
             scrim?.alpha = 1f
@@ -222,8 +279,8 @@ internal object Motion {
     fun dismissDrawer(
         scrim: View?, drawer: View?, animate: Boolean, reduced: Boolean, rtl: Boolean, onEnd: Runnable?
     ) {
-        scrim?.animate()?.withEndAction(null)?.cancel()
-        drawer?.animate()?.withEndAction(null)?.cancel()
+        MotionTransitions.cancel(scrim)
+        MotionTransitions.cancel(drawer)
         cancelDrawerSprings(drawer)
         if (!animate || drawer == null) { onEnd?.run(); return }
         val dur = duration(reduced, DRAWER_EXIT_MS).toLong()
@@ -250,7 +307,7 @@ internal object Motion {
 
     fun revealVerse(view: TextView?, line: String?, animate: Boolean, reduced: Boolean) {
         if (view == null || line == null || line.contentEquals(view.text)) return
-        view.animate().cancel()
+        MotionTransitions.cancel(view)
         view.text = line
         if (!animate) { view.alpha = 1f; view.translationY = 0f; return }
         view.alpha = 0f
@@ -258,6 +315,80 @@ internal object Motion {
         view.animate().alpha(1f).translationY(0f)
             .setDuration(duration(reduced, VERSE_REVEAL_MS).toLong()).setInterpolator(DECEL_SOFT).start()
     }
+}
+
+/**
+ * Unified interruption-safe transition primitives: centralizes cancellation, reduced-motion clamping,
+ * refresh-rate duration adaptation, and guarantees zero .withLayer() offscreen FBO leaks.
+ */
+internal object MotionTransitions {
+    fun cancel(view: View?) {
+        view?.animate()?.withEndAction(null)?.setListener(null)?.cancel()
+    }
+
+    fun fadeTo(
+        view: View?,
+        targetAlpha: Float,
+        durationMs: Int,
+        animate: Boolean,
+        reduced: Boolean = false,
+        interpolator: Interpolator = Motion.DECEL_SOFT,
+        startAlpha: Float? = null,
+        onEnd: Runnable? = null
+    ) {
+        if (view == null) { onEnd?.run(); return }
+        cancel(view)
+        if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+            view.alpha = targetAlpha
+            onEnd?.run()
+            return
+        }
+        if (startAlpha != null) view.alpha = startAlpha
+        val dur = Motion.duration(reduced, durationMs).toLong()
+        val anim = view.animate().alpha(targetAlpha).setDuration(dur).setInterpolator(interpolator)
+        if (onEnd != null) anim.withEndAction(onEnd)
+        anim.start()
+    }
+
+    fun glideIn(
+        view: View?,
+        fromOffsetX: Float,
+        fromAlpha: Float,
+        durationMs: Int,
+        animate: Boolean,
+        reduced: Boolean = false,
+        interpolator: Interpolator = Motion.DECEL_CRISP
+    ) {
+        if (view == null) return
+        cancel(view)
+        if (!animate || reduced || !ValueAnimator.areAnimatorsEnabled()) {
+            view.translationX = 0f; view.alpha = 1f; return
+        }
+        view.translationX = fromOffsetX
+        view.alpha = fromAlpha
+        view.animate().alpha(1f).translationX(0f)
+            .setDuration(Motion.duration(false, durationMs).toLong())
+            .setInterpolator(interpolator)
+            .start()
+    }
+
+    fun animateColor(
+        reusable: ValueAnimator?,
+        durationMs: Int,
+        interpolator: Interpolator = Motion.DECEL_SOFT,
+        onFraction: (Float) -> Unit
+    ): ValueAnimator {
+        val anim = reusable ?: ValueAnimator.ofFloat(0f, 1f).apply {
+            this.interpolator = interpolator
+            addUpdateListener { onFraction(it.animatedFraction) }
+        }
+        anim.cancel()
+        anim.duration = Motion.duration(false, durationMs).toLong()
+        anim.start()
+        return anim
+    }
+
+    fun lerpArgb(start: Int, end: Int, fraction: Float): Int = ColorEngine.lerpArgb(start, end, fraction)
 }
 
 /** One focus policy per surface with lazily allocated, reusable springs on visited controls. */
@@ -318,7 +449,9 @@ internal class FocusMotion private constructor(private val root: View, policy: M
         var amount = 0f
         var goal = 0f
         private val spring = SpringAnimation(this, TARGET_SCALE_PROP).apply {
-            spring = SpringForce(0f).setStiffness(Motion.FOCUS_STIFFNESS).setDampingRatio(Motion.FOCUS_DAMPING)
+            spring = SpringForce(0f)
+                .setStiffness(Motion.FOCUS_STIFFNESS)
+                .setDampingRatio(Motion.refreshProfile.adaptDamping(Motion.FOCUS_DAMPING, true))
             minimumVisibleChange = 0.002f
             addEndListener { _, _, _, _ -> running.remove(this@Target) }
         }
@@ -364,270 +497,6 @@ internal class FocusMotion private constructor(private val root: View, policy: M
             root.setTag(R.id.focus_motion_surface, motion)
             root.addOnAttachStateChangeListener(motion)
             if (root.isAttachedToWindow) motion.onViewAttachedToWindow(root)
-        }
-    }
-}
-
-/** Shared optical-glass primitives: 16 KB procedural micro-grain, Fresnel rim tokens, and adaptive tint blending. */
-internal object OpticalGlass {
-    const val GRAIN_SIZE = 64
-    val FRESNEL_STOPS = floatArrayOf(0f, 0.24f, 0.78f, 1f)
-
-    @Volatile private var cachedGrainShader: BitmapShader? = null
-
-    fun fresnelColors(topAlpha: Int, upperMidAlpha: Int, lowerMidAlpha: Int, bottomAlpha: Int): IntArray = intArrayOf(
-        (topAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF,
-        (upperMidAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF,
-        (lowerMidAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF,
-        (bottomAlpha.coerceIn(0, 255) shl 24) or 0xFFFFFF
-    )
-
-    /** Preserves base alpha while infusing a subtle fraction of wallpaper/app ambient color temperature. */
-    fun blendAmbient(baseArgb: Int, accentArgb: Int, amount: Float): Int {
-        val t = amount.coerceIn(0f, 1f)
-        if (t <= 0f || (accentArgb and 0xFFFFFF) == 0) return baseArgb
-        return (baseArgb and 0xFF000000.toInt()) or (ColorEngine.mixRgb(baseArgb, accentArgb, t) and 0x00FFFFFF)
-    }
-
-    /** Immutable 16 KB repeating dual-polarity micro-grain shader synthesized in-place by RustCore. */
-    fun grainShader(): BitmapShader {
-        cachedGrainShader?.let { return it }
-        synchronized(this) {
-            cachedGrainShader?.let { return it }
-            val bmp = Bitmap.createBitmap(GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888)
-            RustCore.fillMicroGrainInPlace(bmp)
-            return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { cachedGrainShader = it }
-        }
-    }
-}
-
-/**
- * Shared optical Liquid Glass surface: pre-bakes frosted wallpaper refraction, adaptive obsidian tint,
- * top sheen, and micro-grain into a compact half-res bitmap (75% less Mali-G31 fill-rate), then draws
- * a single scaled quad plus a full-resolution directional Fresnel hairline rim.
- */
-internal class GlassSurface private constructor(owner: View, fullScreen: Boolean) : Drawable() {
-    // Weak ownership back-reference prevents strong-value -> key retention cycles across Activity lifecycles.
-    private val ownerRef = WeakReference(owner)
-    private val res = owner.resources
-    private val radius = if (fullScreen) 0f else res.getDimension(R.dimen.glass_panel_radius)
-    private val strokeW = res.getDimension(R.dimen.glass_edge_width)
-    private val texturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val tint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-    private val topSheen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-    private val grain = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = OpticalGlass.grainShader() }
-    private val cachePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = strokeW
-    }
-    private val area = RectF()
-    private val rimArea = RectF()
-    private val localArea = RectF()
-    private val matrix = Matrix()
-    private val location = IntArray(2)
-    private val baseTopColor = owner.context.getColor(R.color.glass_panel_top)
-    private val baseBottomColor = owner.context.getColor(R.color.glass_panel_bottom)
-    private var appliedAccent = Int.MIN_VALUE
-    private var texture: Bitmap? = null
-    private var shader: BitmapShader? = null
-    private var cacheBitmap: Bitmap? = null
-    private var cacheCanvas: Canvas? = null
-    private var cacheW = 0
-    private var cacheH = 0
-    private var cacheDirty = true
-    private var x = Int.MIN_VALUE
-    private var y = 0
-
-    init {
-        owner.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { register(this@GlassSurface) }
-            override fun onViewDetachedFromWindow(v: View) {
-                releaseCache()
-                unregister(this@GlassSurface)
-            }
-        })
-    }
-
-    internal fun releaseCache() {
-        cacheCanvas?.setBitmap(null); cacheCanvas = null
-        cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
-        cacheBitmap = null; cacheW = 0; cacheH = 0; cacheDirty = true
-        texture = null; shader = null; texturePaint.shader = null
-    }
-
-    private fun markDirty() { cacheDirty = true; invalidateSelf() }
-
-    override fun onBoundsChange(bounds: Rect) {
-        area.set(bounds)
-        val half = strokeW * 0.5f
-        rimArea.set(area.left + half, area.top + half, area.right - half, area.bottom - half)
-        val h = maxOf(1f, area.height())
-        rebuildTintShader(h)
-        topSheen.shader = LinearGradient(
-            0f, 0f, 0f, maxOf(1f, h * 0.22f),
-            0x1EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-        )
-        if (radius > 0f) {
-            edge.shader = LinearGradient(
-                0f, rimArea.top, 0f, maxOf(rimArea.top + 1f, rimArea.bottom),
-                OpticalGlass.fresnelColors(0x78, 0x24, 0x10, 0x28),
-                OpticalGlass.FRESNEL_STOPS,
-                Shader.TileMode.CLAMP
-            )
-        }
-        x = Int.MIN_VALUE
-        cacheDirty = true
-    }
-
-    private fun rebuildTintShader(h: Float) {
-        val accent = ambientAccent
-        appliedAccent = accent
-        val topCol = OpticalGlass.blendAmbient(baseTopColor, accent, 0.08f)
-        val botCol = OpticalGlass.blendAmbient(baseBottomColor, accent, 0.04f)
-        tint.shader = LinearGradient(0f, 0f, 0f, maxOf(1f, h), topCol, botCol, Shader.TileMode.CLAMP)
-    }
-
-    private fun ensureFillCache(): Bitmap? {
-        val w = area.width().toInt(); val h = area.height().toInt()
-        if (w <= 2 || h <= 2) return null
-        val current = currentBackdrop()
-        if (texture !== current) {
-            texture = current
-            shader = current?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
-            texturePaint.shader = shader
-            x = Int.MIN_VALUE; cacheDirty = true
-        }
-        if (appliedAccent != ambientAccent) { rebuildTintShader(h.toFloat()); cacheDirty = true }
-        val bmp = texture
-        val s = shader
-        val owner = ownerRef.get()
-        if (owner != null && s != null && bmp != null && !bmp.isRecycled
-            && (x == Int.MIN_VALUE || (owner.translationX == 0f && owner.translationY == 0f))
-        ) {
-            owner.getLocationOnScreen(location)
-            if (x != location[0] || y != location[1]) {
-                x = location[0]; y = location[1]
-                val dm = res.displayMetrics
-                matrix.setScale(dm.widthPixels / bmp.width.toFloat(), dm.heightPixels / bmp.height.toFloat())
-                matrix.postTranslate(-x.toFloat(), -y.toFloat())
-                s.setLocalMatrix(matrix)
-                cacheDirty = true
-            }
-        }
-        val existing = cacheBitmap
-        if (!cacheDirty && existing != null && !existing.isRecycled && cacheW == w && cacheH == h) return existing
-        val bw = maxOf(2, w / 2); val bh = maxOf(2, h / 2)
-        val out = if (existing != null && !existing.isRecycled && existing.width == bw && existing.height == bh) {
-            existing.eraseColor(0); existing
-        } else {
-            cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
-            Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { cacheBitmap = it }
-        }
-        val c = (cacheCanvas ?: Canvas().also { cacheCanvas = it }).apply { setBitmap(out) }
-        c.save()
-        c.scale(bw.toFloat() / w.toFloat(), bh.toFloat() / h.toFloat())
-        localArea.set(0f, 0f, w.toFloat(), h.toFloat())
-        if (s != null && bmp != null && !bmp.isRecycled) c.drawRoundRect(localArea, radius, radius, texturePaint)
-        c.drawRoundRect(localArea, radius, radius, tint)
-        c.drawRoundRect(localArea, radius, radius, topSheen)
-        c.drawRoundRect(localArea, radius, radius, grain)
-        c.restore()
-        cacheW = w; cacheH = h; cacheDirty = false
-        return out
-    }
-
-    override fun draw(canvas: Canvas) {
-        if (area.isEmpty) return
-        ensureFillCache()?.let { canvas.drawBitmap(it, null, area, cachePaint) }
-        if (radius > 0f) {
-            val rimR = maxOf(0f, radius - strokeW * 0.5f)
-            canvas.drawRoundRect(rimArea, rimR, rimR, edge)
-        }
-    }
-
-    override fun setAlpha(alpha: Int) {
-        cachePaint.alpha = alpha; edge.alpha = alpha; invalidateSelf()
-    }
-    override fun setColorFilter(filter: ColorFilter?) {
-        cachePaint.colorFilter = filter; edge.colorFilter = filter; invalidateSelf()
-    }
-    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
-
-    companion object {
-        private var backdrop: Bitmap? = null
-        @Volatile private var ambientAccent = 0
-        // Weak surface registry: zero strong reference to any View or Activity.
-        private val surfaces = ArrayList<WeakReference<GlassSurface>>(4)
-        private var backdropObserver = WeakReference<Runnable>(null)
-
-        fun currentBackdrop(): Bitmap? = backdrop?.takeUnless { it.isRecycled }
-        fun setBackdropObserver(observer: Runnable?) { backdropObserver = WeakReference(observer) }
-
-        private fun register(surface: GlassSurface) {
-            var present = false
-            val it = surfaces.iterator()
-            while (it.hasNext()) {
-                val s = it.next().get()
-                if (s == null || s.ownerRef.get() == null) it.remove()
-                else if (s === surface) present = true
-            }
-            if (!present) surfaces.add(WeakReference(surface))
-        }
-
-        private fun unregister(surface: GlassSurface) {
-            val it = surfaces.iterator()
-            while (it.hasNext()) {
-                val s = it.next().get()
-                if (s == null || s === surface || s.ownerRef.get() == null) it.remove()
-            }
-        }
-
-        private fun notifySurfaces() {
-            val it = surfaces.iterator()
-            while (it.hasNext()) {
-                val s = it.next().get()
-                val view = s?.ownerRef?.get()
-                if (s == null || view == null) it.remove()
-                else { s.markDirty(); view.invalidate() }
-            }
-        }
-
-        internal fun activeSurfaceCount(): Int {
-            val it = surfaces.iterator()
-            while (it.hasNext()) {
-                val s = it.next().get()
-                if (s == null || s.ownerRef.get() == null) it.remove()
-            }
-            return surfaces.size
-        }
-
-        fun updateBackdrop(bitmap: Bitmap?) {
-            val safe = bitmap?.takeUnless { it.isRecycled }
-            if (backdrop === safe) return
-            backdrop = safe
-            notifySurfaces()
-            backdropObserver.get()?.run()
-        }
-
-        fun updateAccent(accentArgb: Int) {
-            val rgb = accentArgb and 0xFFFFFF
-            if (ambientAccent == rgb) return
-            ambientAccent = rgb
-            notifySurfaces()
-        }
-
-        fun apply(view: View, fullScreen: Boolean) {
-            val surface = GlassSurface(view, fullScreen)
-            view.background = surface
-            register(surface)
-        }
-
-        fun detach(view: View) {
-            val surface = view.background as? GlassSurface ?: return
-            view.background = null
-            surface.releaseCache()
-            unregister(surface)
         }
     }
 }

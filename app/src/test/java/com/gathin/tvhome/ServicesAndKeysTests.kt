@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.platform.RemoteKeys
 import android.accessibilityservice.AccessibilityService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
