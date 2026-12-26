@@ -216,7 +216,7 @@
 
     <!-- Floating Settings Drawer (Scheme A) -->
     <string name="drawer_live_badge">Live Preview</string>
-    <string name="drawer_subtitle_version">Aura TV · v5.1</string>
+    <string name="drawer_subtitle_version">Aura TV · v5.2</string>
     <string name="drawer_footer_hint">← Live desktop preview · Back to close</string>
     <string name="drawer_stepper_hint">◄ ► Fine-tune live · OK Presets</string>
     <string name="drawer_back">Back</string>
@@ -254,4 +254,57 @@
     <string name="drawer_bullet_fmt">● %1$s</string>
     <string name="drawer_percent_fmt">%1$d%%</string>
     <string name="drawer_dp_fmt">%1$d dp</string>
+
+    <!-- v5.2 Safe Mode, LAN QR Transfer, App Groups, Search & D-Pad PIN Lock -->
+    <string name="safe_mode_banner">Safe Mode Active · Click to Recover or Reset</string>
+    <string name="safe_mode_dialog_title">Safe Mode Recovery</string>
+    <string name="safe_mode_dialog_msg">Aura detected repeated startup crashes and temporarily disabled wallpapers, effects, and external config.json so your TV never locks up.\n\nLast error: %1$s</string>
+    <string name="safe_mode_reset_action">Reset Config &amp; Restart</string>
+    <string name="safe_mode_retry_action">Retry Normal Mode</string>
+
+    <string name="lan_transfer_title">Phone QR Transfer</string>
+    <string name="lan_transfer_row_desc">Send 4K wallpapers, videos &amp; config.json over Wi-Fi</string>
+    <string name="lan_transfer_desc">Scan with your phone on the same Wi-Fi (closes automatically when dismissed)</string>
+    <string name="lan_transfer_waiting">Waiting for phone connection…</string>
+    <string name="lan_transfer_received_wp">Received %1$s · Applied (%2$d)</string>
+    <string name="lan_transfer_received_cfg">Saved config.json atomically (%1$d)</string>
+    <string name="lan_transfer_no_wifi">Connect TV to Wi-Fi or Ethernet first</string>
+    <string name="lan_transfer_close">Close &amp; Stop Server</string>
+
+    <string name="edit_app_group">App Group</string>
+    <string name="app_group_auto">Auto</string>
+    <string name="app_group_all">All</string>
+    <string name="app_group_media">Media</string>
+    <string name="app_group_games">Games</string>
+    <string name="app_group_tools">Tools</string>
+    <string name="app_group_new">+ New Group…</string>
+    <string name="app_group_custom_hint">Group name (e.g. Kids, Cinema)</string>
+
+    <string name="library_search_pill">🔍 Filter</string>
+    <string name="library_keyword_pill">⌨ Keyword</string>
+    <string name="library_search_title">Filter Apps</string>
+    <string name="library_search_hint">Name or initials (e.g. YT, BL)</string>
+    <string name="library_filter_clear">Clear</string>
+    <string name="library_no_matches">No matching apps</string>
+
+    <string name="app_lock_title">App PIN Lock</string>
+    <string name="app_lock_count_fmt">%1$d locked</string>
+    <string name="pin_status_locked">Locked</string>
+    <string name="pin_status_unlocked">Unlocked</string>
+    <string name="pin_unlock_title">Unlock %1$s</string>
+    <string name="pin_verify_current_title">Verify Current PIN</string>
+    <string name="pin_create_title">Create 4-Step Direction PIN</string>
+    <string name="pin_confirm_title">Confirm Direction PIN</string>
+    <string name="pin_enter_hint">Press 4 D-pad arrows (↑ ↓ ← →)</string>
+    <string name="pin_create_hint">Choose any 4 D-pad arrow sequence</string>
+    <string name="pin_confirm_hint">Enter the same 4 arrows again</string>
+    <string name="pin_controls_footer">↑ ↓ ← → to enter · Back to cancel</string>
+    <string name="pin_wrong_error">Incorrect PIN — try again</string>
+    <string name="pin_mismatch_error">PINs did not match — try again</string>
+    <string name="pin_change_action">Change 4-Step PIN</string>
+    <string name="pin_disable_action">Disable App Lock</string>
+    <string name="pin_saved_toast">App lock PIN saved</string>
+    <string name="pin_disabled_toast">App lock disabled</string>
+    <string name="pin_app_locked_toast">App locked</string>
+    <string name="pin_app_unlocked_toast">App unlocked</string>
 </resources>

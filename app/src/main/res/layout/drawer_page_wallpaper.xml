@@ -176,7 +176,8 @@
 
         <LinearLayout
             android:id="@+id/localVideoChoice"
-            style="@style/DrawerCardRow">
+            style="@style/DrawerCardRow"
+            android:layout_marginBottom="8dp">
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -196,6 +197,37 @@
                     android:layout_marginTop="2dp"
                     android:maxLines="2"
                     android:ellipsize="end"
+                    android:textColor="@color/glass_text_secondary"
+                    android:fontFamily="@string/font_ui_regular"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_drawer_chevron"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/lanTransferChoice"
+            style="@style/DrawerCardRow">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/lan_transfer_title"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/lan_transfer_row_desc"
                     android:textColor="@color/glass_text_secondary"
                     android:fontFamily="@string/font_ui_regular"
                     android:textSize="12sp" />

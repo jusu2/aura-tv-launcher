@@ -23,6 +23,8 @@ import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.postIfAlive
+import com.gathin.tvhome.library.AppPinLock
+import com.gathin.tvhome.transfer.LanTransferDialog
 import java.io.File
 import java.util.Locale
 
@@ -86,6 +88,7 @@ class LauncherSettingsActivity : Activity() {
     private lateinit var defaultHomeBadge: TextView
     private lateinit var homeHelperChoice: View
     private var hiddenAppsBadge: TextView? = null
+    private var appLockBadge: TextView? = null
     private lateinit var openOnStartChoice: View
     private lateinit var openOnStartValue: TextView
     private lateinit var followThemeChoice: View
@@ -311,6 +314,17 @@ class LauncherSettingsActivity : Activity() {
             this, choices, page.findViewById(R.id.localVideoSummary), ::activateLocalSourceNow
         )
         page.findViewById<View>(R.id.localVideoChoice).setOnClickListener { localVideoController?.openManager() }
+        page.findViewById<View>(R.id.lanTransferChoice).setOnClickListener {
+            LanTransferDialog.show(
+                activity = this,
+                onWallpaperReceived = { file -> activateLocalSourceNow(file.name) },
+                onConfigReceived = {
+                    Config.invalidateCache()
+                    changed(true)
+                    refresh(true)
+                }
+            )
+        }
 
         refreshWallpaper()
         refreshWallpaperPreview()
@@ -368,6 +382,7 @@ class LauncherSettingsActivity : Activity() {
         defaultHomeBadge = page.findViewById(R.id.defaultHomeBadge)
         homeHelperChoice = page.findViewById(R.id.homeHelperChoice)
         hiddenAppsBadge = page.findViewById(R.id.hiddenAppsBadge)
+        appLockBadge = page.findViewById(R.id.appLockBadge)
         openOnStartChoice = page.findViewById(R.id.openOnStartChoice)
         openOnStartValue = page.findViewById(R.id.openOnStartValue)
         followThemeChoice = page.findViewById(R.id.followThemeChoice)
@@ -377,6 +392,9 @@ class LauncherSettingsActivity : Activity() {
         defaultHomeChoice.setOnClickListener { open(Intent(this, HomeSettingsActivity::class.java)) }
         homeHelperChoice.setOnClickListener { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         page.findViewById<View>(R.id.hiddenAppsChoice).setOnClickListener { openHiddenAppsDialogAsync() }
+        page.findViewById<View>(R.id.appLockChoice).setOnClickListener {
+            AppPinLock.showConfigurePin(this) { refreshSystem() }
+        }
 
         if (initialConfig.openOnStartChoice) {
             openOnStartChoice.visibility = View.VISIBLE
@@ -742,6 +760,11 @@ class LauncherSettingsActivity : Activity() {
 
     private fun refreshSystem() {
         openOnStartValue.text = openOnStartLabel()
+        appLockBadge?.text = if (!AppPinLock.hasPin(this)) getString(R.string.off)
+        else {
+            val n = AppCustomizationManager.getInstance(this).lockedCount()
+            if (n > 0) getString(R.string.app_lock_count_fmt, n) else getString(R.string.on)
+        }
         val usingDefaults = !hasOnTvChoices()
         followThemeChoice.isSelected = usingDefaults
         followThemeBadge.setText(if (usingDefaults) R.string.drawer_follow_theme_active else R.string.drawer_follow_theme_custom)

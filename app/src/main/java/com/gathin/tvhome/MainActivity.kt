@@ -41,6 +41,8 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.SafeModeGuard
+import com.gathin.tvhome.home.HomeStateMachine
 import kotlin.math.abs
 
 /**
@@ -92,30 +94,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private var poetryView: TextView? = null
     private var stats: TextView? = null
 
-    private enum class LibraryReturn { FOOTER, TOP_BAR, VPN_PILL }
-
-    private class HomeUiState {
-        var columns = 4
-        var lastFocused = 0
-        var lastFocusedKey: String? = null
-        var pillsShown = false
-        var tilesReady = false
-        var orderLoaded = false
-        var settingsRecreationPending = false
-        var stopped = false
-        var started = false
-        var homeResumed = false
-        var firstFrameReported = false
-        var pendingArtworkFocusKey: String? = null
-        var packageSequence = 0
-        var networkRequest = 0
-        var liveSettingsSeq = 0
-        var libraryFocusPending = false
-        var homeFocusPending = false
-        var libraryReturn = LibraryReturn.FOOTER
-    }
-
-    private val ui = HomeUiState()
+    private val ui = HomeStateMachine()
     private var openPopup: PopupWindow? = null
     private var appLibrary: AppLibraryDialog? = null
     private var pendingFocusScroll: RecyclerView.OnScrollListener? = null
@@ -131,8 +110,9 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     private val showIdleClock = Runnable { startActivity(Intent(this, ClockActivity::class.java)) }
     private val refreshNetwork = Runnable { updateWifiLabel() }
+    private val markHealthyTask = Runnable { if (!isDestroyed && !isFinishing) SafeModeGuard.markHealthy(this) }
     private val releaseHiddenVideo = Runnable {
-        if (ui.stopped && !isDestroyed) {
+        if (ui.shouldReleaseHiddenMedia() && !isDestroyed) {
             wallpaperPlayer.releaseHiddenVideo()
             dockDecoration?.releaseGpuCaches()
             glass.releaseCache()
@@ -249,6 +229,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         initHeaderAndTopBar()
         initGridAndControllers()
         initWallpaperListeners()
+        if (SafeModeGuard.isActive(this)) mountSafeModeBanner()
         registerSystemListeners()
         SettingsLiveBridge.register(liveSettingsListener)
         reconcileExternalConfigAsync()
@@ -367,7 +348,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         topBarController = TopBarController(
             this, handler, object : TopBarController.Host {
                 override fun open(intent: Intent) = this@MainActivity.open(intent)
-                override fun openLibraryFromVpnPill() { onLibraryRequested(); ui.libraryReturn = LibraryReturn.VPN_PILL }
+                override fun openLibraryFromVpnPill() { onLibraryRequested(); ui.libraryReturn = HomeStateMachine.LibraryReturn.VPN_PILL }
             }, cfg, density, clockBlock, greeting, lunarDate,
             btnInputs, btnWifi, btnVpn, btnSettings, topButtons, headerTint
         )
@@ -387,7 +368,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         btnReorder.setOnClickListener { reorderController.toggleReorder() }
         btnReorder.visibility = if (cfg.reorderButton) View.VISIBLE else View.GONE
         if (!cfg.showNetworkPill) btnWifi.visibility = View.GONE
-        btnLibraryTop.setOnClickListener { onLibraryRequested(); ui.libraryReturn = LibraryReturn.TOP_BAR }
+        btnLibraryTop.setOnClickListener { onLibraryRequested(); ui.libraryReturn = HomeStateMachine.LibraryReturn.TOP_BAR }
         btnLibraryTop.visibility = if (cfg.libraryButton && cfg.appLibrary) View.VISIBLE else View.GONE
 
         if (cfg.topMenu) {
@@ -453,7 +434,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                 val focusPos = ui.lastFocused.coerceIn(0, maxOf(0, adapter.appCount() - 1))
                 val changed = backdropController.setWallpaperMediaActive(
                     mediaActive, focusPos, adapter, cfg.dockRow && (cfg.singleRow || pagedDock || focusPos < ui.columns),
-                    cfg.animations, cfg.reducedMotion, ui.homeResumed, ui.lastFocusedKey
+                    cfg.animations, cfg.reducedMotion, ui.isResumed, ui.lastFocusedKey
                 )
                 if (!changed) return@runOnUiThread
                 if (!mediaActive && backdropController.isAmbientActive() && focusPos < adapter.appCount()) {
@@ -653,16 +634,15 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (inputController.openInputsIfAsked(intent) { setIntent(Intent(Intent.ACTION_MAIN)) }) return
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return
         appLibrary?.close(); cancelPendingFocusScroll()
-        ui.libraryFocusPending = false; ui.homeFocusPending = true
+        ui.onHomeIntent(if (adapter.itemCount > 0) adapter.keyAt(0) else null)
         (grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(0, 0)
-        ui.lastFocused = 0; ui.lastFocusedKey = if (adapter.itemCount > 0) adapter.keyAt(0) else null
-        if (ui.stopped) tileRefresh.onHomeAgain() else grid.post { focusTile(0) }
+        if (ui.isStopped) tileRefresh.onHomeAgain() else grid.post { focusTile(0) }
     }
 
     override fun onStart() {
         super.onStart()
         handler.removeCallbacks(releaseHiddenVideo)
-        ui.stopped = false; ui.started = true
+        ui.onStart()
         registerLocalReceiver(timeReceiver, timeFilter)
         topBarController.updateClockVisibility(); tileRefresh.onStart()
     }
@@ -678,12 +658,12 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             applyHotReloadSettings(nextCfg, diff, currentRev)
             if (diff.action == SettingsDiff.Action.NONE) reloadApps(false)
         }
-        ui.homeResumed = true
+        ui.onResume()
         backdropController.onResume(); restartIdleClock(); cardPromptController.onResume()
         if (grid.adapter == null) grid.adapter = adapter
         when (tileRefresh.onResume(packagesChangedSinceRebuild())) {
-            TileRefresh.Action.REBUILD -> { ui.tilesReady = false; reloadApps(true) }
-            TileRefresh.Action.REFOCUS -> { ui.tilesReady = false; reloadApps(true, rebuild = false, entrance = false) }
+            TileRefresh.Action.REBUILD -> { ui.onTilesLoading(); reloadApps(true) }
+            TileRefresh.Action.REFOCUS -> { ui.onTilesLoading(); reloadApps(true, rebuild = false, entrance = false) }
             TileRefresh.Action.NOTHING -> Unit
         }
         if (openLiveTvAfterBoot()) return
@@ -775,7 +755,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private fun reloadApps(animate: Boolean, rebuild: Boolean = true, entrance: Boolean = true) {
         if (!rebuild) { presentTiles(null, animate, entrance); return }
         if (reorderController.isReordering()) reorderController.endReorder()
-        ui.tilesReady = false
+        ui.onTilesLoading()
         val req = tileLoads.start(animate, entrance)
         val since = ui.packageSequence
         val needOrder = !ui.orderLoaded
@@ -800,7 +780,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             } catch (e: RuntimeException) {
                 handler.post {
                     if (tileLoads.finish(req) == null || isDestroyed) return@post
-                    tileRefresh.invalidate(); ui.tilesReady = adapter.appCount() > 0
+                    tileRefresh.invalidate(); ui.onTilesLoadFailed(adapter.appCount() > 0)
                     AuraLog.w("Aura.Tiles", "Unable to refresh applications", e)
                 }
             }
@@ -811,7 +791,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (snapshot != null && reorderController.isReordering()) reorderController.endReorder()
         cancelPendingFocusScroll()
         val footer = grid.findViewHolderForAdapterPosition(adapter.appCount())
-        val restoreLibrary = !ui.homeFocusPending && adapter.isLibraryAt(adapter.appCount())
+        val restoreLibrary = !ui.isHomeFocusPending && adapter.isLibraryAt(adapter.appCount())
             && footer?.itemView?.findViewById<View>(R.id.btnLibrary)?.hasFocus() == true
         val returnKey = ui.lastFocusedKey; val returnSlot = ui.lastFocused
         val restoreFocus = appLibrary == null && (animate || grid.hasFocus())
@@ -845,10 +825,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun markTilesReady() {
-        ui.tilesReady = true
-        if (!ui.firstFrameReported) {
-            ui.firstFrameReported = true
+        if (ui.onTilesReady()) {
             runCatching { reportFullyDrawn() }
+            handler.removeCallbacks(markHealthyTask)
+            handler.postDelayed(markHealthyTask, SafeModeGuard.HEALTHY_SETTLE_MS)
         }
         startPendingSettingsReorder()
         cardPromptController.showCardPrompt(ui.tilesReady, hasWindowFocus(), reorderController.isReordering())
@@ -858,14 +838,13 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         packageManager.getChangedPackages(ui.packageSequence)?.packageNames?.isNotEmpty() == true
 
     private fun restoreFocus() {
-        val returnToLibrary = ui.libraryFocusPending; val returnKey = ui.lastFocusedKey; val returnSlot = ui.lastFocused
+        val returnKey = ui.lastFocusedKey
         grid.post {
-            if (!ui.started || isDestroyed) return@post
-            val pos = adapter.positionOf(returnKey)
-            when {
-                ui.homeFocusPending -> focusTile(0)
-                returnToLibrary || ui.libraryFocusPending -> focusLibrary()
-                else -> focusTile(if (pos >= 0) pos else returnSlot)
+            if (!ui.canRestoreFocus() || isDestroyed) return@post
+            when (val target = ui.resolveRestoreTarget(adapter.positionOf(returnKey))) {
+                HomeStateMachine.RestoreTarget.HomeFirst -> focusTile(0)
+                HomeStateMachine.RestoreTarget.LibraryFooter -> focusLibrary()
+                is HomeStateMachine.RestoreTarget.Tile -> focusTile(target.position)
             }
             markTilesReady()
         }
@@ -876,7 +855,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onPause() {
         super.onPause()
-        ui.homeResumed = false; ui.networkRequest++
+        ui.onPause()
+        handler.removeCallbacks(markHealthyTask)
         handler.removeCallbacks(refreshNetwork); networkLoader.cancelPending()
         root.removeCallbacks(showIdleClock); reorderController.endReorder()
         wallpaperPlayer.stop(); adapter.settleTileMotion(); dockDecoration?.settle(); focusHighlight.settle()
@@ -890,7 +870,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onStop() {
         super.onStop()
-        ui.started = false; unregisterReceiver(timeReceiver); topBarController.onStop(); ui.stopped = true
+        ui.onStop(); unregisterReceiver(timeReceiver); topBarController.onStop()
         if (tileLoads.cancel()) tileRefresh.invalidate()
         tileLoader.cancelPending(); tileRefresh.onStop()
         handler.postDelayed(releaseHiddenVideo, 30_000)
@@ -898,7 +878,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!MemoryTrimPolicy.shouldRelease(level, ui.started)) return
+        if (!MemoryTrimPolicy.shouldRelease(level, ui.isStarted)) return
         tileLoads.cancel(); tileLoader.cancelPending(); adapter.clear()
         grid.adapter = null; grid.recycledViewPool.clear()
         AppCustomizationManager.getInstance(this).clearImageCache()
@@ -930,7 +910,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             if (!grid.isInTouchMode) focusTile(pos)
         }
         startPendingSettingsReorder()
-        if (ui.libraryFocusPending && appLibrary == null) focusLibrary()
+        if (ui.isLibraryFocusPending && appLibrary == null) focusLibrary()
         cardPromptController.showCardPrompt(ui.tilesReady, hasWindowFocus(), reorderController.isReordering())
     }
 
@@ -938,6 +918,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     override fun onRetainNonConfigurationInstance(): Any? = wallpaperPlayer.retainImageForRecreation()
 
     override fun onDestroy() {
+        ui.onDestroy()
         SettingsLiveBridge.unregister(liveSettingsListener)
         depthSpring?.cancel()
         super.onDestroy()
@@ -1038,26 +1019,24 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onLibraryRequested() {
         appLibrary?.close(); openPopup?.dismiss()
-        ui.libraryFocusPending = false; ui.libraryReturn = LibraryReturn.FOOTER
+        ui.onLibraryOpened(HomeStateMachine.LibraryReturn.FOOTER)
         val dialog = AppLibraryDialog(
             this, cfg.animations, cfg.reducedMotion, cfg.appLibrarySelection, cfg.libraryOkOpens,
             adapter::containsPackage, { reloadApps(false) }
         ) {
             appLibrary = null; openPopup = null
-            val ret = ui.libraryReturn; ui.libraryReturn = LibraryReturn.FOOTER
-            if (ret == LibraryReturn.TOP_BAR) { btnLibraryTop.requestFocus(); return@AppLibraryDialog }
-            if (ret == LibraryReturn.VPN_PILL && btnVpn.visibility == View.VISIBLE) { btnVpn.requestFocus(); return@AppLibraryDialog }
-            ui.libraryFocusPending = true
-            grid.post { if (ui.libraryFocusPending && appLibrary == null && hasWindowFocus() && !isFinishing) focusLibrary() }
+            val ret = ui.onLibraryClosed()
+            if (ret == HomeStateMachine.LibraryReturn.TOP_BAR) { btnLibraryTop.requestFocus(); return@AppLibraryDialog }
+            if (ret == HomeStateMachine.LibraryReturn.VPN_PILL && btnVpn.visibility == View.VISIBLE) { btnVpn.requestFocus(); return@AppLibraryDialog }
+            grid.post { if (ui.isLibraryFocusPending && appLibrary == null && hasWindowFocus() && !isFinishing) focusLibrary() }
         }
         appLibrary = dialog; openPopup = dialog.popup; dialog.show()
     }
 
     override fun onTileFocused(position: Int, card: View) {
-        if (position == 0) ui.homeFocusPending = false
+        ui.onTileFocused(position, adapter.keyAt(position))
         val inDock = cfg.dockRow && (cfg.singleRow || pagedDock || position < ui.columns)
         dockDecoration?.focus(position, inDock, cfg.animations && !cfg.reducedMotion)
-        ui.lastFocused = position; ui.lastFocusedKey = adapter.keyAt(position)
         if (card.width == 0) {
             card.post { if (card.isFocused && card.width > 0) onTileFocused(position, card) }; return
         }
@@ -1085,7 +1064,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             }
             heroShelf.showHero(
                 position, (if (scroll) tileTop - dy else tileTop).toFloat(), adapter,
-                cfg.animations, cfg.reducedMotion, advancedEffects, ui.homeResumed, ui.lastFocusedKey, ::applyAppHeaderAccent
+                cfg.animations, cfg.reducedMotion, advancedEffects, ui.isResumed, ui.lastFocusedKey, ::applyAppHeaderAccent
             )
         } else {
             heroShelf.showGlowOnly(position, adapter, cfg.animations, cfg.reducedMotion)
@@ -1157,7 +1136,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     override fun onLibraryFocused() {
-        ui.libraryFocusPending = false
+        ui.onLibraryFocused()
         focusHighlight.hide(true); heroShelf.hideHero(cfg.animations, cfg.reducedMotion)
         if (pagedDock) {
             grid.findViewHolderForAdapterPosition(adapter.appCount())?.let { footer ->
@@ -1179,10 +1158,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     // ---- Helpers ----
 
     private fun refreshFocusedArtwork() {
-        if (!ui.homeResumed || ui.pendingArtworkFocusKey == null) return
+        if (!ui.canApplyLiveUi() || ui.pendingArtworkFocusKey == null) return
         grid.post {
             val key = ui.pendingArtworkFocusKey ?: return@post
-            if (!ui.homeResumed || isFinishing) return@post
+            if (!ui.canApplyLiveUi() || isFinishing) return@post
             if (key != ui.lastFocusedKey) { ui.pendingArtworkFocusKey = null; return@post }
             val pos = adapter.positionOf(key)
             if (pos < 0) { ui.pendingArtworkFocusKey = null; return@post }
@@ -1199,13 +1178,13 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun applyDynamicHeaderColor(accent: Int, animate: Boolean) {
-        headerTint.apply(accent, animate && ui.homeResumed)
+        headerTint.apply(accent, animate && ui.isResumed)
         GlassSurface.updateAccent(accent)
     }
 
     private fun refreshPoetry() {
         PoetryCatalog.nextLine(this) { line ->
-            if (!isDestroyed) poetryView?.let { Motion.revealVerse(it, line, cfg.animations && ui.homeResumed, cfg.reducedMotion) }
+            if (!isDestroyed) poetryView?.let { Motion.revealVerse(it, line, cfg.animations && ui.isResumed, cfg.reducedMotion) }
         }
     }
 
@@ -1221,11 +1200,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun updateWifiLabel() {
-        if (!ui.homeResumed || isDestroyed) return
+        if (!ui.canApplyLiveUi() || isDestroyed) return
         val req = ++ui.networkRequest; val app = applicationContext
         networkLoader.executeLatest {
             val status = NetworkStatus.read(app)
-            handler.post { if (ui.homeResumed && !isDestroyed && req == ui.networkRequest) topBarController.applyNetworkStatus(status) }
+            handler.post { if (ui.canApplyLiveUi() && !isDestroyed && req == ui.networkRequest) topBarController.applyNetworkStatus(status) }
         }
     }
 
@@ -1279,7 +1258,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         grid.findViewHolderForAdapterPosition(pos)?.itemView?.findViewById<View>(R.id.btnLibrary)?.let { btn ->
             val vis = Rect()
             if (pagedDock || (btn.getGlobalVisibleRect(vis) && vis.height() >= btn.height)) {
-                if (btn.requestFocus()) ui.libraryFocusPending = false
+                if (btn.requestFocus()) ui.clearLibraryFocusPending()
                 return
             }
         }
@@ -1288,7 +1267,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             val footer = grid.findViewHolderForAdapterPosition(adapter.appCount())
             if (footer != null && adapter.isLibraryAt(adapter.appCount())
                 && footer.itemView.findViewById<View>(R.id.btnLibrary).requestFocus()
-            ) ui.libraryFocusPending = false
+            ) ui.clearLibraryFocusPending()
         }
     }
 
@@ -1297,7 +1276,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun focusTile(position: Int) {
-        ui.libraryFocusPending = false; cancelPendingFocusScroll()
+        ui.clearLibraryFocusPending(); cancelPendingFocusScroll()
         if (adapter.appCount() == 0) {
             if (adapter.isLibraryAt(0)) focusLibrary() else topBarController.firstTopButton().requestFocus()
             return
@@ -1348,6 +1327,40 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             setOnClickListener { popup.dismiss(); action.run() }
         }
         rows.addView(row)
+    }
+
+    private fun mountSafeModeBanner() {
+        val pill = TextView(this).apply {
+            setText(R.string.safe_mode_banner)
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xD9B45309.toInt())
+            val px = (16 * density).toInt(); val py = (8 * density).toInt()
+            setPadding(px, py, px, py)
+            isFocusable = true; isFocusableInTouchMode = true; isClickable = true
+            setOnClickListener {
+                val reason = SafeModeGuard.lastCrashSummary(this@MainActivity).ifEmpty { "Unknown" }
+                GlassDialogBuilder(this@MainActivity)
+                    .setTitle(R.string.safe_mode_dialog_title)
+                    .setMessage(getString(R.string.safe_mode_dialog_msg, reason))
+                    .setPositiveButton(R.string.safe_mode_reset_action) { _, _ ->
+                        SafeModeGuard.resetRiskyConfigAndExit(this@MainActivity, Config.SETTINGS_NAME, Config.FILE_NAME)
+                        Config.invalidateCache()
+                        recreate()
+                    }
+                    .setNeutralButton(R.string.safe_mode_retry_action) { _, _ ->
+                        SafeModeGuard.exitSafeMode(this@MainActivity)
+                        Config.invalidateCache()
+                        recreate()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+        root.addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = (14 * density).toInt()
+        })
     }
 
     private fun open(i: Intent) {

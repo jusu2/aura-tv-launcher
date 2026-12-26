@@ -60,7 +60,7 @@ inline fun Activity.postIfAlive(crossinline block: () -> Unit) {
 
 /** Validates remote URLs, blocks HTTPS->HTTP downgrades, and prevents loopback/link-local/cross-boundary SSRF. */
 object UrlSafety {
-    const val USER_AGENT = "AuraTVLauncher/5.1 (AndroidTV)"
+    const val USER_AGENT = "AuraTVLauncher/5.2 (AndroidTV)"
     const val DEFAULT_MAX_REDIRECTS = 5
 
     fun isSupportedRemoteUrl(rawUrl: String?): Boolean {
@@ -115,17 +115,26 @@ object UrlSafety {
         return anyPrivate
     }
 
+    /** Cleartext HTTP is only allowed for verified private RFC1918/ULA LAN hosts; public hosts require HTTPS. */
+    fun isCleartextPermitted(protocol: String?, isPrivateLan: Boolean): Boolean {
+        val p = protocol?.lowercase(Locale.ROOT).orEmpty()
+        return p == "https" || (p == "http" && isPrivateLan)
+    }
+
     @Throws(IOException::class)
     fun openSafeConnection(
         rawUrl: String?, method: String, connectTimeoutMs: Int, readTimeoutMs: Int, maxRedirects: Int
     ): HttpURLConnection {
         if (!isSupportedRemoteUrl(rawUrl)) throw IOException("Unsupported or malformed remote URL")
         var current = URL(rawUrl!!.trim())
-        // User-entered LAN URLs (e.g., local NAS feed) stay allowed, but public hosts may never redirect into LAN.
+        // User-entered LAN URLs (e.g., local NAS feed) stay allowed, but public hosts may never use cleartext or redirect into LAN.
         var allowPrivateLan = true
         val limit = maxOf(0, maxRedirects)
         for (hop in 0..limit) {
             val resolvedPrivate = checkResolvedHost(current.host, allowPrivateLan)
+            if (!isCleartextPermitted(current.protocol, resolvedPrivate)) {
+                throw IOException("Blocked cleartext HTTP request to public host ${current.host}")
+            }
             if (hop == 0 && !resolvedPrivate) allowPrivateLan = false
             val conn = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false

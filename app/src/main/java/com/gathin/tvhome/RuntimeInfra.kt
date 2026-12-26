@@ -7,15 +7,18 @@ import android.content.Context
 import android.os.UserManager
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.SafeModeGuard
 import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
 
-/** Process entrypoint that prewarms Config and app customizations off the main thread. */
+/** Process entrypoint that arms SafeModeGuard and prewarms Config + app customizations off the main thread. */
 class AuraApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        SafeModeGuard.installCrashHandler(this)
         if (getSystemService(UserManager::class.java)?.isUserUnlocked == false) return
+        if (SafeModeGuard.isActive(this)) return
         Config.preloadAsync(this)
         AppCustomizationManager.preloadAsync(this)
     }

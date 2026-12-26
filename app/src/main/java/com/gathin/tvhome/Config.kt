@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.DeviceTier
+import com.gathin.tvhome.core.SafeModeGuard
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -257,11 +259,13 @@ internal data class Config(
         fun load(ctx: Context): Config = loadInternal(ctx, allowExternalStorage = true)
 
         private fun loadInternal(ctx: Context, allowExternalStorage: Boolean): Config {
+            val safeMode = SafeModeGuard.isActive(ctx)
+            val lowTier = !safeMode && DeviceTier.isLowTier(ctx)
             val res = ctx.resources
-            val dir = if (allowExternalStorage) dir(ctx) else null
+            val dir = if (allowExternalStorage && !safeMode) dir(ctx) else null
             val file = dir?.let { File(it, FILE_NAME) }
-            val mounted = allowExternalStorage && Environment.MEDIA_MOUNTED == Environment.getExternalStorageState()
-            val json = readOverlay(ctx, file, mounted)
+            val mounted = allowExternalStorage && !safeMode && Environment.MEDIA_MOUNTED == Environment.getExternalStorageState()
+            val json = if (safeMode) null else readOverlay(ctx, file, mounted)
 
             fun bool(id: Int, key: String): Boolean = res.getBoolean(id).let { json?.bool(key, it) ?: it }
             fun str(id: Int, key: String): String = res.getString(id).trim().let { json?.str(key, it) ?: it }
@@ -281,14 +285,14 @@ internal data class Config(
             val rowsBelowDock = choices.getInt(ROWS_BELOW_DOCK_KEY, intIn(R.integer.rows_below_dock, "rows_below_dock", 0, 3))
                 .takeIf { it in 0..3 } ?: intIn(R.integer.rows_below_dock, "rows_below_dock", 0, 3)
 
-            var wallpaper = dir?.let { File(it, WALLPAPER_NAME) }?.takeIf { it.isFile && it.length() > 0 }
-            val themeWallpaper = json == null || json.bool("wallpaper", true)
-            val hasWallDirMedia = dir != null && WallpaperRotation.hasAnyMedia(File(dir, "wallpapers"))
-            val source = WallpaperPolicy.source(
+            var wallpaper = if (safeMode) null else dir?.let { File(it, WALLPAPER_NAME) }?.takeIf { it.isFile && it.length() > 0 }
+            val themeWallpaper = !safeMode && (json == null || json.bool("wallpaper", true))
+            val hasWallDirMedia = !safeMode && dir != null && WallpaperRotation.hasAnyMedia(File(dir, "wallpapers"))
+            val source = if (safeMode) UniversalWallpaperEngine.SOURCE_NONE else WallpaperPolicy.source(
                 choices.getString(UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE, null),
                 themeWallpaper, wallpaper != null || hasWallDirMedia
             )
-            val enabled = source != UniversalWallpaperEngine.SOURCE_NONE
+            val enabled = !safeMode && source != UniversalWallpaperEngine.SOURCE_NONE
             val localOrCarousel = source == UniversalWallpaperEngine.SOURCE_LOCAL || source == UniversalWallpaperEngine.SOURCE_CAROUSEL
             var rotMin = json?.intIn("wallpaper_rotation_minutes", 0, 0, 1440) ?: 0
             if (enabled && localOrCarousel && hasWallDirMedia && rotMin <= 0) rotMin = 30
@@ -328,8 +332,8 @@ internal data class Config(
                 inputSources = strList(R.array.input_sources, "input_sources"),
                 inputUriScheme = str(R.string.input_uri_scheme, "input_uri_scheme"),
                 columns = columns,
-                animations = choices.getBoolean("animations", bool(R.bool.animations, "animations")),
-                advancedEffects = choices.getBoolean("advanced_effects", bool(R.bool.advanced_effects, "advanced_effects")),
+                animations = !safeMode && choices.getBoolean("animations", if (lowTier) false else bool(R.bool.animations, "animations")),
+                advancedEffects = !safeMode && choices.getBoolean("advanced_effects", if (lowTier) false else bool(R.bool.advanced_effects, "advanced_effects")),
                 rowsBelowDock = rowsBelowDock,
                 lunarDate = bool(R.bool.lunar_date, "lunar_date"),
                 lunarUtcOffset = json?.intIn("lunar_utc_offset", -1, -1, 14) ?: -1,
@@ -337,8 +341,8 @@ internal data class Config(
                 vpnPill = bool(R.bool.vpn_pill, "vpn_pill"),
                 locale = str(R.string.locale, "locale"),
                 greetingName = str(R.string.greeting_name, "greeting_name"),
-                moduleCards = bool(R.bool.module_cards, "module_cards"),
-                reducedMotion = bool(R.bool.reduced_motion, "reduced_motion"),
+                moduleCards = !safeMode && bool(R.bool.module_cards, "module_cards"),
+                reducedMotion = safeMode || lowTier || bool(R.bool.reduced_motion, "reduced_motion"),
                 bootToLiveTv = bool(R.bool.boot_to_live_tv, "boot_to_live_tv"),
                 openOnStartChoice = bool(R.bool.open_on_start_choice, "open_on_start_choice"),
                 dockTitle = bool(R.bool.dock_title, "dock_title"),
@@ -354,7 +358,7 @@ internal data class Config(
                 showLibraryPill = bool(R.bool.show_library_pill, "show_library_pill"),
                 wifiLabelWidth = intIn(R.integer.wifi_label_width, "wifi_label_width", 0, 300),
                 alwaysShowNames = bool(R.bool.always_show_names, "always_show_names"),
-                wallpaperTrueColor = bool(R.bool.wallpaper_true_color, "wallpaper_true_color"),
+                wallpaperTrueColor = !safeMode && !lowTier && bool(R.bool.wallpaper_true_color, "wallpaper_true_color"),
                 focusOvershoot = bool(R.bool.focus_overshoot, "focus_overshoot"),
                 vpnApp = str(R.string.vpn_app, "vpn_app"),
                 showHomeSettingsShortcut = bool(R.bool.show_home_settings_shortcut, "show_home_settings_shortcut"),
@@ -387,11 +391,11 @@ internal data class Config(
                     ?.takeIf(WallpaperRotation::validOrder) ?: WallpaperRotation.ORDER_SHUFFLE,
                 overlayApplied = json != null,
                 cinematicHome = bool(R.bool.cinematic_home, "cinematic_home"),
-                ambientGlow = bool(R.bool.ambient_glow, "ambient_glow"),
-                appGlow = bool(R.bool.app_glow, "app_glow"),
-                fadeRows = bool(R.bool.fade_rows, "fade_rows"),
+                ambientGlow = !safeMode && !lowTier && bool(R.bool.ambient_glow, "ambient_glow"),
+                appGlow = !safeMode && !lowTier && bool(R.bool.app_glow, "app_glow"),
+                fadeRows = !safeMode && bool(R.bool.fade_rows, "fade_rows"),
                 homeIdleClockMinutes = intIn(R.integer.home_idle_clock_minutes, "home_idle_clock_minutes", 0, 1440),
-                dockGlass = bool(R.bool.dock_glass, "dock_glass"),
+                dockGlass = !safeMode && !lowTier && bool(R.bool.dock_glass, "dock_glass"),
                 dockEvenPadding = bool(R.bool.dock_even_padding, "dock_even_padding"),
                 dockBand = bool(R.bool.dock_band, "dock_band"),
                 cinematicDots = bool(R.bool.cinematic_dots, "cinematic_dots"),

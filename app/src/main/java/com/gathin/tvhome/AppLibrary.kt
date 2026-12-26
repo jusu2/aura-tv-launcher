@@ -5,12 +5,14 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -22,7 +24,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -30,6 +34,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.gathin.tvhome.library.AppOrganization
+import com.gathin.tvhome.library.AppPinLock
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -250,7 +256,16 @@ class AppLibraryDialog(
 
     private lateinit var instructions: TextView
     private var totalApps = 0
+    private var allApps: List<ResolveInfo> = emptyList()
     private var apps: List<ResolveInfo> = emptyList()
+    private var activeGroup: String = AppOrganization.GROUP_ALL
+    private var activeInitial: Char? = null
+    private var searchQuery: String = ""
+    private var searchBarOpen = false
+    private val resolvedGroups = HashMap<String, String>()
+    private var customGroups: List<String> = emptyList()
+    private var groupRow: LinearLayout? = null
+    private var letterRow: LinearLayout? = null
     private var selectedPackage: String? = null
     private var selectedPosition = 0
     private var selectedOffset = 0
@@ -319,12 +334,20 @@ class AppLibraryDialog(
             }
             val names = HashMap<String, String>()
             val installed = HashMap<String, Long>()
+            val groups = HashMap<String, String>()
+            val custMgr = AppCustomizationManager.getInstance(activity)
+            val customGroupList = custMgr.customGroups()
             for ((pkg, info) in unique) {
                 if (closed) return@execute
                 var updated = 0L
+                var isGame = false
                 try {
                     val pi = pm.getPackageInfo(pkg, 0)
                     installed[pkg] = pi.firstInstallTime; updated = pi.lastUpdateTime
+                    val appInfo = pi.applicationInfo
+                    @Suppress("DEPRECATION")
+                    isGame = appInfo != null && ((appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+                        || (Build.VERSION.SDK_INT >= 26 && appInfo.category == ApplicationInfo.CATEGORY_GAME))
                 } catch (_: Exception) { installed[pkg] = 0L }
                 var known = KNOWN[pkg]
                 if (known == null || known.updated != updated || known.locale != locale) {
@@ -332,6 +355,7 @@ class AppLibraryDialog(
                     KNOWN[pkg] = known
                 }
                 names[pkg] = known.label
+                groups[pkg] = AppOrganization.resolveGroup(pkg, known.label, isGame, custMgr.getGroup(pkg))
             }
             KNOWN.keys.retainAll(unique.keys)
             main.post {
@@ -339,6 +363,8 @@ class AppLibraryDialog(
                 tvPackages.clear(); tvPackages.addAll(tv)
                 installTimes.clear(); installTimes.putAll(installed)
                 labels.clear(); labels.putAll(names)
+                resolvedGroups.clear(); resolvedGroups.putAll(groups)
+                customGroups = customGroupList
                 fill(ArrayList(unique.values))
                 if (loads.takeReveal()) reveal()
             }
@@ -346,7 +372,7 @@ class AppLibraryDialog(
     }
 
     private fun fill(catalogue: MutableList<ResolveInfo>) {
-        totalApps = catalogue.size; apps = catalogue
+        totalApps = catalogue.size
         val home = catalogue.associate { it.activityInfo.packageName to onHome.test(it.activityInfo.packageName) }
         catalogTime = System.currentTimeMillis()
         val collator = Collator.getInstance()
@@ -359,7 +385,71 @@ class AppLibraryDialog(
                 if (p != 0) p else collator.compare(label(a), label(b)).let { if (it != 0) it else pa.compareTo(pb) }
             }
         }
+        allApps = catalogue
+        applyFilters()
         showCatalog()
+    }
+
+    private fun applyFilters() {
+        apps = allApps.filter { ri ->
+            val pkg = ri.activityInfo.packageName
+            AppOrganization.matches(
+                label = label(ri),
+                pkg = pkg,
+                resolvedGroup = resolvedGroups[pkg] ?: AppOrganization.GROUP_TOOLS,
+                activeGroup = activeGroup,
+                activeInitial = activeInitial,
+                query = searchQuery
+            )
+        }
+    }
+
+    private fun groupChipLabel(group: String): String = when (group) {
+        AppOrganization.GROUP_ALL -> activity.getString(R.string.app_group_all)
+        AppOrganization.GROUP_MEDIA -> activity.getString(R.string.app_group_media)
+        AppOrganization.GROUP_GAMES -> activity.getString(R.string.app_group_games)
+        AppOrganization.GROUP_TOOLS -> activity.getString(R.string.app_group_tools)
+        else -> group
+    }
+
+    private fun makeChip(title: String, selected: Boolean, onClick: () -> Unit): TextView = TextView(activity).apply {
+        text = title
+        setTextSize(12f)
+        setTextColor(activity.getColor(if (selected) R.color.drawer_seg_selected_text else R.color.glass_text))
+        setBackgroundResource(R.drawable.drawer_seg_bg)
+        isSelected = selected
+        isFocusable = true
+        isFocusableInTouchMode = true
+        isClickable = true
+        setSingleLine(true)
+        gravity = Gravity.CENTER
+        setPadding(dp(12), dp(5), dp(12), dp(5))
+        setOnClickListener { onClick() }
+    }
+
+    private fun promptKeywordSearch() {
+        val input = EditText(activity).apply {
+            setSingleLine(true)
+            setHint(R.string.library_search_hint)
+            setText(searchQuery)
+            setSelection(searchQuery.length)
+        }
+        GlassDialogBuilder(activity)
+            .setTitle(R.string.library_search_title)
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                searchQuery = input.text.toString().trim()
+                searchBarOpen = searchBarOpen || searchQuery.isNotEmpty()
+                selectedPosition = 0; selectedOffset = 0; selectedPackage = null
+                applyFilters(); showCatalog()
+            }
+            .setNeutralButton(R.string.library_filter_clear) { _, _ ->
+                searchQuery = ""; activeInitial = null
+                selectedPosition = 0; selectedOffset = 0; selectedPackage = null
+                applyFilters(); showCatalog()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun label(app: ResolveInfo): String {
@@ -394,29 +484,132 @@ class AppLibraryDialog(
         "${activity.getString(android.R.string.ok)}: ${activity.getString(if (home) R.string.library_remove_shortcut else R.string.library_add_home)}"
     } else activity.getString(if (home || okOpens) R.string.library_hint_open else R.string.library_hint_add)
 
-    private fun showCatalog() {
-        stopHighlight(); resize(catalogWidth, dp(280)); panel.removeAllViews()
+    private fun showCatalog(focusFilterBar: Boolean = false) {
+        stopHighlight()
+        val desiredH = dp(if (searchBarOpen) 374 else 332)
+        resize(catalogWidth, desiredH)
+        panel.removeAllViews()
+        groupRow = null; letterRow = null
+
         val header = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(4), dp(8), dp(4))
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(4), dp(8), dp(2))
             addView(text(activity.getString(R.string.app_library), R.style.TextAppearance_Aura_Title).apply {
                 gravity = Gravity.CENTER_VERTICAL; setSingleLine(true); ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, dp(36), 1f))
-            addView(text(activity.resources.getQuantityString(R.plurals.library_app_count, totalApps, totalApps), R.style.TextAppearance_Aura_Caption).apply {
+            }, LinearLayout.LayoutParams(0, dp(34), 1f))
+            val countText = if (apps.size == totalApps) {
+                activity.resources.getQuantityString(R.plurals.library_app_count, totalApps, totalApps)
+            } else {
+                "${apps.size} / $totalApps"
+            }
+            addView(text(countText, R.style.TextAppearance_Aura_Caption).apply {
                 setSingleLine(true)
             }, LinearLayout.LayoutParams(-2, -2))
         }
-        panel.addView(header, LinearLayout.LayoutParams(-1, dp(44)))
-        instructions = text(hint(false), R.style.TextAppearance_Aura_Caption).apply {
-            setSingleLine(true); ellipsize = TextUtils.TruncateAt.END; setPadding(dp(12), 0, dp(12), dp(6))
+        panel.addView(header, LinearLayout.LayoutParams(-1, dp(38)))
+
+        // Group chips + Quick Search toggle bar
+        val groupsScroll = HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
         }
-        panel.addView(instructions, LinearLayout.LayoutParams(-1, dp(26)))
+        val gRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(2), dp(10), dp(4))
+        }
+        groupRow = gRow
+        val groupKeys = ArrayList<String>().apply {
+            addAll(AppOrganization.BUILTIN_GROUPS)
+            addAll(customGroups)
+        }
+        var activeGroupView: View? = null
+        for (g in groupKeys) {
+            val isSel = g == activeGroup
+            val chip = makeChip(groupChipLabel(g), isSel) {
+                if (activeGroup != g) {
+                    activeGroup = g; activeInitial = null
+                    selectedPosition = 0; selectedOffset = 0; selectedPackage = null
+                    applyFilters(); showCatalog(focusFilterBar = true)
+                }
+            }
+            chip.setOnKeyListener { _, key, ev ->
+                if (ev.action == KeyEvent.ACTION_DOWN && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (letterRow != null && letterRow!!.childCount > 0) letterRow!!.getChildAt(0).requestFocus()
+                    else catalog?.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                    true
+                } else false
+            }
+            if (isSel) activeGroupView = chip
+            gRow.addView(chip, LinearLayout.LayoutParams(-2, dp(30)).apply { marginEnd = dp(6) })
+        }
+        val searchLabel = if (searchQuery.isNotEmpty()) "🔍 $searchQuery"
+        else if (activeInitial != null) "🔍 $activeInitial"
+        else activity.getString(R.string.library_search_pill)
+        val searchToggle = makeChip(searchLabel, searchBarOpen || searchQuery.isNotEmpty() || activeInitial != null) {
+            searchBarOpen = !searchBarOpen
+            if (!searchBarOpen && activeInitial != null) {
+                activeInitial = null; applyFilters()
+            }
+            showCatalog(focusFilterBar = true)
+        }
+        gRow.addView(searchToggle, LinearLayout.LayoutParams(-2, dp(30)).apply { marginEnd = dp(6) })
+        groupsScroll.addView(gRow)
+        panel.addView(groupsScroll, LinearLayout.LayoutParams(-1, dp(38)))
+
+        // Expandable A-Z / Pinyin Initial Quick Jump Ribbon + Keyword Prompt
+        if (searchBarOpen) {
+            val lettersScroll = HorizontalScrollView(activity).apply {
+                isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
+            }
+            val lRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(2), dp(10), dp(4))
+            }
+            letterRow = lRow
+            val kwBtn = makeChip(
+                if (searchQuery.isEmpty()) activity.getString(R.string.library_keyword_pill) else "⌨ $searchQuery ✕",
+                searchQuery.isNotEmpty()
+            ) { promptKeywordSearch() }
+            lRow.addView(kwBtn, LinearLayout.LayoutParams(-2, dp(28)).apply { marginEnd = dp(6) })
+
+            val allInitialBtn = makeChip(activity.getString(R.string.app_group_all), activeInitial == null) {
+                if (activeInitial != null) {
+                    activeInitial = null; selectedPosition = 0; selectedOffset = 0; selectedPackage = null
+                    applyFilters(); showCatalog(focusFilterBar = true)
+                }
+            }
+            lRow.addView(allInitialBtn, LinearLayout.LayoutParams(-2, dp(28)).apply { marginEnd = dp(5) })
+
+            val populated = allApps.asSequence()
+                .filter { activeGroup.isEmpty() || activeGroup.equals(resolvedGroups[it.activityInfo.packageName], ignoreCase = true) }
+                .map { AppOrganization.initialOf(label(it)) }
+                .toSortedSet()
+            for (ch in populated) {
+                val c = makeChip(ch.toString(), activeInitial == ch) {
+                    activeInitial = if (activeInitial == ch) null else ch
+                    selectedPosition = 0; selectedOffset = 0; selectedPackage = null
+                    applyFilters(); showCatalog(focusFilterBar = false)
+                }
+                c.setOnKeyListener { _, key, ev ->
+                    if (ev.action == KeyEvent.ACTION_DOWN && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        catalog?.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus(); true
+                    } else false
+                }
+                lRow.addView(c, LinearLayout.LayoutParams(-2, dp(28)).apply { marginEnd = dp(5) })
+            }
+            lettersScroll.addView(lRow)
+            panel.addView(lettersScroll, LinearLayout.LayoutParams(-1, dp(36)))
+        }
+
+        instructions = text(hint(false), R.style.TextAppearance_Aura_Caption).apply {
+            setSingleLine(true); ellipsize = TextUtils.TruncateAt.END; setPadding(dp(12), 0, dp(12), dp(4))
+        }
+        panel.addView(instructions, LinearLayout.LayoutParams(-1, dp(22)))
         panel.isFocusableInTouchMode = apps.isEmpty()
         if (apps.isEmpty()) {
             instructions.visibility = View.GONE
-            panel.addView(text(activity.getString(R.string.library_empty), R.style.TextAppearance_Aura_Title).apply {
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(12), dp(10), dp(12), dp(8))
+            panel.addView(text(activity.getString(if (allApps.isEmpty()) R.string.library_empty else R.string.library_no_matches), R.style.TextAppearance_Aura_Title).apply {
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(12), dp(14), dp(12), dp(8))
             }, LinearLayout.LayoutParams(-1, -2))
-            panel.requestFocus(); return
+            (activeGroupView ?: searchToggle).requestFocus(); return
         }
 
         val shelfLayout = FrameLayout(activity).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; clipChildren = false }
@@ -444,7 +637,9 @@ class AppLibraryDialog(
             .let { if (it >= 0) it else minOf(selectedPosition, apps.size - 1) }
         (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, selectedOffset)
         list.post {
-            if (catalog == list && popup.isShowing) list.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus()
+            if (catalog != list || !popup.isShowing) return@post
+            if (focusFilterBar) (activeGroupView ?: searchToggle).requestFocus()
+            else list.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus()
         }
     }
 
@@ -490,16 +685,21 @@ class AppLibraryDialog(
     }
 
     private fun open(app: ResolveInfo) {
-        close()
-        val intent = Intent(Intent.ACTION_MAIN)
-            .setComponent(ComponentName(app.activityInfo.packageName, app.activityInfo.name))
-            .apply {
-                if (app.activityInfo.packageName in tvPackages) addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            }
-        try { activity.startActivity(intent, LaunchMotion.options(activity, animations, reducedMotion)) }
-        catch (_: ActivityNotFoundException) { toastCantOpen(app) }
-        catch (_: SecurityException) { toastCantOpen(app) }
+        val pkg = app.activityInfo.packageName
+        val appName = label(app)
+        val launchNow = {
+            close()
+            val intent = Intent(Intent.ACTION_MAIN)
+                .setComponent(ComponentName(pkg, app.activityInfo.name))
+                .apply {
+                    if (pkg in tvPackages) addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+            try { activity.startActivity(intent, LaunchMotion.options(activity, animations, reducedMotion)) }
+            catch (_: ActivityNotFoundException) { toastCantOpen(app) }
+            catch (_: SecurityException) { toastCantOpen(app) }
+        }
+        AppPinLock.guardLaunch(activity, pkg, appName, launchNow)
     }
 
     private fun toastCantOpen(app: ResolveInfo) =
@@ -626,10 +826,17 @@ class AppLibraryDialog(
                 if (idx != RecyclerView.NO_POSITION) selectedPosition = idx
             }
             holder.itemView.setOnKeyListener { _, key, ev ->
+                if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                if (key == KeyEvent.KEYCODE_DPAD_UP) {
+                    libraryHighlight?.hide(true)
+                    val targetRow = letterRow?.takeIf { it.childCount > 0 } ?: groupRow
+                    targetRow?.getChildAt(0)?.requestFocus()
+                    return@setOnKeyListener true
+                }
                 val idx = holder.bindingAdapterPosition
-                ev.action == KeyEvent.ACTION_DOWN && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
+                key == KeyEvent.KEYCODE_DPAD_DOWN
                     || (if (rtl) key == KeyEvent.KEYCODE_DPAD_RIGHT else key == KeyEvent.KEYCODE_DPAD_LEFT) && idx == 0
-                    || (if (rtl) key == KeyEvent.KEYCODE_DPAD_LEFT else key == KeyEvent.KEYCODE_DPAD_RIGHT) && idx == apps.size - 1)
+                    || (if (rtl) key == KeyEvent.KEYCODE_DPAD_LEFT else key == KeyEvent.KEYCODE_DPAD_RIGHT) && idx == apps.size - 1
             }
         }
 

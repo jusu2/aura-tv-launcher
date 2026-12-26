@@ -30,6 +30,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.library.AppPinLock
 
 /**
  * App tiles adapter: pinned dock (favourites + optional empty slots), approved module cards,
@@ -572,11 +573,19 @@ open class AppAdapter internal constructor(
             val byAction = Intent(action).setPackage(e.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (ctx.packageManager.resolveActivity(byAction, 0) != null) i = byAction
         }
-        try {
-            ctx.startActivity(i, LaunchMotion.options(anchor, ctx, animations, reducedMotion))
-            if (cinematic) LastOpened.record(ctx, e.pkg)
-        } catch (_: Exception) {
-            Toast.makeText(ctx, ctx.getString(R.string.cant_open, e.label), Toast.LENGTH_SHORT).show()
+        val doStart = {
+            try {
+                ctx.startActivity(i, LaunchMotion.options(anchor, ctx, animations, reducedMotion))
+                if (cinematic) LastOpened.record(ctx, e.pkg)
+            } catch (_: Exception) {
+                Toast.makeText(ctx, ctx.getString(R.string.cant_open, e.label), Toast.LENGTH_SHORT).show()
+            }
+        }
+        val act = ctx as? android.app.Activity
+        if (act != null && (e.kind == Entry.APP || e.kind == Entry.CARD)) {
+            AppPinLock.guardLaunch(act, e.pkg, e.label, doStart)
+        } else {
+            doStart()
         }
     }
 

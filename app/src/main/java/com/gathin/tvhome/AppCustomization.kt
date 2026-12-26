@@ -24,6 +24,8 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.library.AppOrganization
+import com.gathin.tvhome.library.AppPinLock
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -44,9 +46,12 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
         var displayStyle: Int = STYLE_DEFAULT
         var customAccent: Int = 0
         var hidden: Boolean = false
+        var group: String? = null
+        var locked: Boolean = false
 
         internal fun isEmpty(): Boolean =
-            label == null && imagePath == null && displayStyle == STYLE_DEFAULT && customAccent == 0 && !hidden
+            label == null && imagePath == null && displayStyle == STYLE_DEFAULT && customAccent == 0
+                && !hidden && group == null && !locked
     }
 
     private val lock = Any()
@@ -96,6 +101,29 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
     fun setCustomAccent(pkg: String, accent: Int): Boolean = mutate(pkg) { it.customAccent = accent }
     fun isHidden(pkg: String): Boolean = query { data[pkg]?.hidden == true }
     fun setHidden(pkg: String, hidden: Boolean): Boolean = mutate(pkg) { it.hidden = hidden }
+    fun getGroup(pkg: String): String? = query { data[pkg]?.group?.trim()?.takeIf { it.isNotEmpty() } }
+    fun setGroup(pkg: String, group: String?): Boolean =
+        mutate(pkg) { it.group = group?.trim()?.take(24)?.takeIf { s -> s.isNotEmpty() } }
+    fun isLocked(pkg: String): Boolean = query { data[pkg]?.locked == true }
+    fun setLocked(pkg: String, locked: Boolean): Boolean = mutate(pkg) { it.locked = locked }
+    fun lockedCount(): Int = query { data.values.count { it.locked } }
+    fun clearAllLocks(): Boolean {
+        ensureLoaded()
+        return synchronized(lock) {
+            var changed = false
+            val it = data.entries.iterator()
+            while (it.hasNext()) {
+                val c = it.next().value
+                if (c.locked) { c.locked = false; changed = true }
+                if (c.isEmpty()) it.remove()
+            }
+            if (changed) enqueueSaveLocked() else true
+        }
+    }
+    fun customGroups(): List<String> = query {
+        data.values.mapNotNull { it.group?.trim()?.takeIf { g -> g.isNotEmpty() && g !in AppOrganization.BUILTIN_GROUPS } }
+            .distinct().sorted()
+    }
 
     val hiddenPackages: Set<String>
         get() = query { Collections.unmodifiableSet(data.filterValues { it.hidden }.keys.toHashSet()) }
@@ -184,6 +212,8 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
                     if (c.displayStyle != STYLE_DEFAULT) put("displayStyle", c.displayStyle)
                     if (c.customAccent != 0) put("customAccent", c.customAccent)
                     if (c.hidden) put("hidden", true)
+                    if (!c.group.isNullOrEmpty()) put("group", c.group)
+                    if (c.locked) put("locked", true)
                 })
             }
             return root.toString()
@@ -204,6 +234,8 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
                     displayStyle = obj.optInt("displayStyle", STYLE_DEFAULT)
                     customAccent = obj.optInt("customAccent", 0)
                     hidden = obj.optBoolean("hidden", false)
+                    group = if (obj.has("group") && !obj.isNull("group")) obj.optString("group").takeUnless { it.isEmpty() || it == "null" } else null
+                    locked = obj.optBoolean("locked", false)
                 }
                 if (!c.isEmpty()) out[pkg] = c
             }
@@ -375,11 +407,15 @@ internal class TileMenuController(
         val valEditName = view.findViewById<TextView>(R.id.valEditName)
         val valStyle = view.findViewById<TextView>(R.id.valStyle)
         val valAccent = view.findViewById<TextView>(R.id.valAccent)
+        val valGroup = view.findViewById<TextView>(R.id.valGroup)
+        val valLock = view.findViewById<TextView>(R.id.valLock)
         val mgr = AppCustomizationManager.getInstance(activity)
 
         valEditName.text = mgr.get(pkg)?.label ?: activity.getString(R.string.reset_default)
         valStyle.text = styleName(mgr.getDisplayStyle(pkg))
         valAccent.text = accentName(mgr.getCustomAccent(pkg))
+        valGroup.text = groupDisplayName(mgr.getGroup(pkg))
+        valLock.text = activity.getString(if (AppPinLock.isAppLocked(activity, pkg)) R.string.pin_status_locked else R.string.pin_status_unlocked)
 
         val rowEditName = view.findViewById<View>(R.id.rowEditName)
         rowEditName.setOnClickListener {
@@ -408,6 +444,36 @@ internal class TileMenuController(
                 Toast.makeText(activity, accentName(accent), Toast.LENGTH_SHORT).show()
             }
         }
+        val rowGroup = view.findViewById<View>(R.id.rowGroup)
+        rowGroup.setOnClickListener {
+            val customs = mgr.customGroups()
+            val keys = ArrayList<String>().apply {
+                add(""); add(AppOrganization.GROUP_MEDIA); add(AppOrganization.GROUP_GAMES); add(AppOrganization.GROUP_TOOLS)
+                addAll(customs); add("__NEW__")
+            }
+            val labels = keys.map { k ->
+                if (k == "__NEW__") activity.getString(R.string.app_group_new) else groupDisplayName(k.ifEmpty { null })
+            }.toTypedArray()
+            val cur = mgr.getGroup(pkg).orEmpty()
+            val curIdx = keys.indexOf(cur).coerceAtLeast(0)
+            showDropdownMenu(rowGroup, labels, curIdx) { chosen ->
+                val k = keys[chosen]
+                if (k == "__NEW__") {
+                    showCustomGroupDialog(pkg) { newGrp ->
+                        valGroup.text = groupDisplayName(newGrp)
+                    }
+                } else {
+                    if (!mgr.setGroup(pkg, k.ifEmpty { null })) { customizationSaveFailed(); return@showDropdownMenu }
+                    valGroup.text = groupDisplayName(k.ifEmpty { null })
+                }
+            }
+        }
+        view.findViewById<View>(R.id.rowLock).setOnClickListener {
+            AppPinLock.toggleAppLock(activity, pkg) { locked ->
+                valLock.text = activity.getString(if (locked) R.string.pin_status_locked else R.string.pin_status_unlocked)
+                Toast.makeText(activity, if (locked) R.string.pin_app_locked_toast else R.string.pin_app_unlocked_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
         view.findViewById<View>(R.id.rowHide).setOnClickListener {
             if (!mgr.setHidden(pkg, true)) { customizationSaveFailed(); return@setOnClickListener }
             dialog.dismiss(); host.reloadApps(false)
@@ -425,6 +491,29 @@ internal class TileMenuController(
         }
         container.let { rowEditName.requestFocus() }
         dialog.show()
+    }
+
+    private fun groupDisplayName(group: String?): String = when (group) {
+        null, "" -> activity.getString(R.string.app_group_auto)
+        AppOrganization.GROUP_MEDIA -> activity.getString(R.string.app_group_media)
+        AppOrganization.GROUP_GAMES -> activity.getString(R.string.app_group_games)
+        AppOrganization.GROUP_TOOLS -> activity.getString(R.string.app_group_tools)
+        else -> group
+    }
+
+    private fun showCustomGroupDialog(pkg: String, onChanged: (String?) -> Unit) {
+        val input = EditText(activity).apply {
+            setSingleLine(true); setHint(R.string.app_group_custom_hint)
+        }
+        GlassDialogBuilder(activity)
+            .setTitle(R.string.app_group_new).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val g = input.text.toString().trim().take(24)
+                if (g.isNotEmpty() && AppCustomizationManager.getInstance(activity).setGroup(pkg, g)) {
+                    onChanged(g)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun styleName(style: Int): String = activity.getString(STYLE_RES.getOrElse(style) { R.string.style_default })

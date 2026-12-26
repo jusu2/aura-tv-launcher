@@ -131,6 +131,48 @@
                     android:duplicateParentState="true" />
             </LinearLayout>
 
+            <!-- App Group Row -->
+            <LinearLayout
+                android:id="@+id/rowGroup"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/edit_app_group"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura.Caption"
+                    android:id="@+id/valGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true" />
+            </LinearLayout>
+
+            <!-- App Lock Row -->
+            <LinearLayout
+                android:id="@+id/rowLock"
+                style="@style/AppEditRow">
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/app_lock_title"
+                    android:textColor="@drawable/pill_text"
+                    android:duplicateParentState="true" />
+                <TextView
+                    android:textAppearance="@style/TextAppearance.Aura.Caption"
+                    android:id="@+id/valLock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@drawable/pill_text_dim"
+                    android:duplicateParentState="true" />
+            </LinearLayout>
+
             <!-- Hide App Row -->
             <LinearLayout
                 android:id="@+id/rowHide"

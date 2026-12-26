@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS-first network security policy:
+  - All built-in public wallpaper/CDN domains are strictly pinned to HTTPS (cleartextTrafficPermitted="false").
+  - User-entered private LAN feeds (e.g. local NAS http://192.168.x.x) remain reachable because Android XML
+    does not support CIDR wildcards; public-host cleartext HTTP is additionally blocked in UrlSafety at runtime.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">bing.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">apple.com</domain>
+        <domain includeSubdomains="true">amazon.dev</domain>
+    </domain-config>
+</network-security-config>
