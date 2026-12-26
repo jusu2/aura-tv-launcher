@@ -56,8 +56,13 @@ internal class BackdropController(
     private val heroArtAlpha = cfg.cinematicArt / 100f
     private val scrimPercent = cfg.cinematicScrim
 
-    private val heroArtCache = object : LinkedHashMap<String, Bitmap>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>): Boolean = size > 24
+    private val heroArtCache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>): Boolean {
+            if (size <= 8) return false
+            val bmp = eldest.value
+            if (!bmp.isRecycled && (heroArt?.drawable as? BitmapDrawable)?.bitmap !== bmp) bmp.recycle()
+            return true
+        }
     }
     private val heroArtLoader = LatestTaskExecutor.on(AppExecutors.decode())
 
@@ -111,6 +116,7 @@ internal class BackdropController(
             fadeOrHide(heroArt, animateFadeOut, 0f)
             fadeOrHide(heroScrim, animateFadeOut, 1f)
             fadeOrHide(sky, animateFadeOut, 1f)
+            if (!animateFadeOut) clearHeroArtCache()
             return
         }
         cancelAnim(ambient); cancelAnim(heroArt); cancelAnim(heroScrim); cancelAnim(sky)
@@ -235,13 +241,21 @@ internal class BackdropController(
     }
 
     fun invalidateArtwork(key: String?) {
-        if (key != null) heroArtCache.remove(key)
+        if (key != null) {
+            heroArtCache.remove(key)?.let { bmp ->
+                if (!bmp.isRecycled && (heroArt?.drawable as? BitmapDrawable)?.bitmap !== bmp) bmp.recycle()
+            }
+        }
         heroArtKey = null; heroArtGeneration++
     }
 
     fun clearHeroArtCache() {
+        val activeBmp = if (hostResumed && !wallpaperMediaActive) (heroArt?.drawable as? BitmapDrawable)?.bitmap else null
+        if (activeBmp == null) heroArt?.setImageDrawable(null)
+        for (bmp in heroArtCache.values) {
+            if (bmp !== activeBmp && !bmp.isRecycled) bmp.recycle()
+        }
         heroArtCache.clear(); heroArtKey = null; heroArtGeneration++; heroArtLoader.cancelPending()
-        if (!hostResumed) heroArt?.setImageDrawable(null)
     }
 
     fun onPause() { hostResumed = false; stopAmbientAnimation(); cancelAnim(ambient); cancelAnim(heroArt) }
@@ -249,6 +263,10 @@ internal class BackdropController(
     fun onDestroy() {
         disposed = true; hostResumed = false; stopAmbientAnimation(); cancelAnim(ambient); cancelAnim(heroArt)
         heroArt?.setImageDrawable(null); clearHeroArtCache(); heroArtLoader.shutdownNow()
+        (ambient?.background as? BitmapDrawable)?.bitmap?.takeUnless { it.isRecycled }?.recycle()
+        ambient?.background = null
+        (cachedScrim as? BitmapDrawable)?.bitmap?.takeUnless { it.isRecycled }?.recycle()
+        heroScrim?.background = null; cachedScrim = null
     }
 
     private fun transitionAmbient(color: Int) {

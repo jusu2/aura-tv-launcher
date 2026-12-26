@@ -239,6 +239,19 @@ class PoetryCatalogTest {
             assertTrue("Duplicate verse: $line", unique.add(line))
         }
     }
+
+    @Test
+    fun reservoirSampleOneAvoidsPreviousAndHandlesSmallStreams() {
+        val rng = Random(7)
+        val multi = "  第一句诗词测试  \n\n第二句诗词测试\n第三句诗词测试\n".toByteArray(StandardCharsets.UTF_8)
+        repeat(30) {
+            val pick = ByteArrayInputStream(multi).use { PoetryCatalog.sampleOne(it, "第二句诗词测试", rng) }
+            assertTrue(pick == "第一句诗词测试" || pick == "第三句诗词测试")
+        }
+        val single = "唯一一句诗词\n".toByteArray(StandardCharsets.UTF_8)
+        assertEquals("唯一一句诗词", ByteArrayInputStream(single).use { PoetryCatalog.sampleOne(it, "唯一一句诗词", rng) })
+        assertNull(ByteArrayInputStream("  \n\n ".toByteArray(StandardCharsets.UTF_8)).use { PoetryCatalog.sampleOne(it, null, rng) })
+    }
 }
 
 /** Sunrise/sunset maths and the sky's stretch onto a real day. */

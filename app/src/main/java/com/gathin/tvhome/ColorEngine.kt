@@ -32,8 +32,19 @@ internal object ColorEngine {
         val rowB = IntArray(48)
         val sortBuf = IntArray(48)
         private var rowSlice = IntArray(0)
+        private var bmp12: Bitmap? = null
+        private var canvas12: Canvas? = null
+        private var bmp24: Bitmap? = null
+        private var canvas24: Canvas? = null
+        private var bmp48: Bitmap? = null
+        private var canvas48: Canvas? = null
         fun ensureRowSlice(w: Int) = if (rowSlice.size < w) IntArray(w).also { rowSlice = it } else rowSlice
         fun resetBins() { binWeight.fill(0f); binR.fill(0f); binG.fill(0f); binB.fill(0f) }
+        fun surface(size: Int): Pair<Bitmap, Canvas> = when (size) {
+            12 -> (bmp12 ?: Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888).also { bmp12 = it; canvas12 = Canvas(it) }) to canvas12!!
+            24 -> (bmp24 ?: Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888).also { bmp24 = it; canvas24 = Canvas(it) }) to canvas24!!
+            else -> (bmp48 ?: Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also { bmp48 = it; canvas48 = Canvas(it) }) to canvas48!!
+        }
     }
 
     private val scratch = ThreadLocal.withInitial(::Scratch)
@@ -120,20 +131,19 @@ internal object ColorEngine {
         val n = 48
         val d = live.constantState?.newDrawable()?.mutate() ?: live
         val saved = Rect(d.bounds)
-        val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        return try {
-            d.setBounds(0, 0, n, n); d.draw(Canvas(bmp)); d.bounds = saved
-            var topRow = 7; var bottomRow = n - 8
-            var a = plateColor(bmp, topRow, n); var b = plateColor(bmp, bottomRow, n)
-            if (a == 0 && b != 0) { topRow = 10; a = plateColor(bmp, topRow, n) }
-            else if (b == 0 && a != 0) { bottomRow = n - 11; b = plateColor(bmp, bottomRow, n) }
-            if (a == 0 || b == 0) return null
-            val margin = (1f - iconShare) / 2f
-            val yA = margin + iconShare * topRow / n; val yB = margin + iconShare * bottomRow / n
-            var t0 = -yA / (yB - yA); var t1 = (1f - yA) / (yB - yA)
-            if (topRow != 7 || bottomRow != n - 8) { t0 = maxOf(-0.35f, t0); t1 = minOf(1.35f, t1) }
-            intArrayOf(mixRgb(a, b, t0), mixRgb(a, b, t1))
-        } finally { bmp.recycle() }
+        val (bmp, canvas) = scratch.get()!!.surface(n)
+        bmp.eraseColor(0)
+        d.setBounds(0, 0, n, n); d.draw(canvas); d.bounds = saved
+        var topRow = 7; var bottomRow = n - 8
+        var a = plateColor(bmp, topRow, n); var b = plateColor(bmp, bottomRow, n)
+        if (a == 0 && b != 0) { topRow = 10; a = plateColor(bmp, topRow, n) }
+        else if (b == 0 && a != 0) { bottomRow = n - 11; b = plateColor(bmp, bottomRow, n) }
+        if (a == 0 || b == 0) return null
+        val margin = (1f - iconShare) / 2f
+        val yA = margin + iconShare * topRow / n; val yB = margin + iconShare * bottomRow / n
+        var t0 = -yA / (yB - yA); var t1 = (1f - yA) / (yB - yA)
+        if (topRow != 7 || bottomRow != n - 8) { t0 = maxOf(-0.35f, t0); t1 = minOf(1.35f, t1) }
+        return intArrayOf(mixRgb(a, b, t0), mixRgb(a, b, t1))
     }
 
     private fun plateColor(bmp: Bitmap, y: Int, n: Int): Int {
@@ -204,9 +214,11 @@ internal object ColorEngine {
 
     private fun rasterize(live: Drawable, size: Int, out: IntArray) {
         val d = live.constantState?.newDrawable()?.mutate() ?: live
-        val saved = Rect(d.bounds); val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        try { d.setBounds(0, 0, size, size); d.draw(Canvas(bmp)); d.bounds = saved; bmp.getPixels(out, 0, size, 0, 0, size, size) }
-        finally { bmp.recycle() }
+        val saved = Rect(d.bounds)
+        val (bmp, canvas) = scratch.get()!!.surface(size)
+        bmp.eraseColor(0)
+        d.setBounds(0, 0, size, size); d.draw(canvas); d.bounds = saved
+        bmp.getPixels(out, 0, size, 0, 0, size, size)
     }
 
     private fun median(values: IntArray, count: Int, buf: IntArray): Int {

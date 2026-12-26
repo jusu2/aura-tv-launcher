@@ -311,14 +311,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             applyDepthPushback(target)
             return
         }
-        val spring = depthSpring ?: SpringAnimation(this, object : FloatPropertyCompat<MainActivity>("desktopDepth") {
-            override fun getValue(a: MainActivity) = a.depthProgress
-            override fun setValue(a: MainActivity, value: Float) = a.applyDepthPushback(value)
-        }).also { Motion.configureDepthPushback(it); depthSpring = it }
+        val spring = depthSpring ?: SpringAnimation(this, DEPTH_PROP).also { Motion.configureDepthPushback(it); depthSpring = it }
         spring.animateToFinalPosition(target)
     }
 
-    private fun applyDepthPushback(progress: Float) {
+    internal fun applyDepthPushback(progress: Float) {
         depthProgress = progress
         if (!::desktopStage.isInitialized) return
         val s = Motion.depthScale(progress)
@@ -479,8 +476,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         }
         grid.apply {
             layoutManager = glm
-            setHasFixedSize(true); itemAnimator = null; setItemViewCacheSize(12)
-            recycledViewPool.setMaxRecycledViews(0, 16)
+            setHasFixedSize(true); itemAnimator = null; setItemViewCacheSize(ui.columns)
+            recycledViewPool.setMaxRecycledViews(0, ui.columns * 2)
             addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
                 override fun onChildViewAttachedToWindow(v: View) {
                     val pos = getChildAdapterPosition(v)
@@ -1361,6 +1358,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     companion object {
+        private val DEPTH_PROP = object : FloatPropertyCompat<MainActivity>("desktopDepth") {
+            override fun getValue(a: MainActivity) = a.depthProgress
+            override fun setValue(a: MainActivity, value: Float) = a.applyDepthPushback(value)
+        }
         private const val LAUNCHER_SETTINGS_REQUEST = 42
         private const val STATE_LAST_FOCUSED = "aura.last_focused"
         private const val STATE_LAST_FOCUSED_KEY = "aura.last_focused_key"

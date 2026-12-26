@@ -113,6 +113,8 @@ class SystemStatsMonitorTest {
     @Test fun parsesAggregateCpuStatLineCleanly() {
         val parsed = SystemStatsMonitor.parseProcStatCpuLine("cpu  100 10 40 800 20 15 15 0 0 0")
         assertArrayEquals(longArrayOf(1000L, 820L), parsed)
+        val fourFields = SystemStatsMonitor.parseProcStatCpuLine("cpu\t50  25 25 900  ")
+        assertArrayEquals(longArrayOf(1000L, 900L), fourFields)
     }
 
     @Test fun rejectsMalformedProcStatLines() {

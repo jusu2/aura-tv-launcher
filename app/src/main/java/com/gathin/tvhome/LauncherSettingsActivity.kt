@@ -69,7 +69,6 @@ class LauncherSettingsActivity : Activity() {
     private lateinit var wallpaperControlsRow: View
     private lateinit var wallpaperNextAction: View
     private var localVideoController: LocalVideoSettingsController? = null
-    private var wallpaperEngine: UniversalWallpaperEngine? = null
     private var wallpaperPickGeneration = 0
     private var providerDiscoveryGeneration = 0
 
@@ -120,7 +119,6 @@ class LauncherSettingsActivity : Activity() {
         rtlMenuBar = resources.getBoolean(R.bool.rtl_menu_bar)
         if (rtlMenuBar) findViewById<View>(android.R.id.content).layoutDirection = View.LAYOUT_DIRECTION_RTL
 
-        wallpaperEngine = UniversalWallpaperEngine(this, initialConfig)
         drawerScrim = findViewById(R.id.drawerScrim)
         drawerPanel = findViewById(R.id.settingsSurface)
         drawerTitle = findViewById(R.id.drawerTitle)
@@ -434,8 +432,7 @@ class LauncherSettingsActivity : Activity() {
         ioLane.executeLatest {
             val current = Config.load(app)
             postIfAlive {
-                wallpaperEngine?.close()
-                wallpaperEngine = UniversalWallpaperEngine(this, current)
+                initialConfig = current
                 applyConfigFields(current)
                 navigator.setMotion(animations, reducedMotion)
                 changed(true); refresh(true); refreshWallpaperPreview()
@@ -546,7 +543,7 @@ class LauncherSettingsActivity : Activity() {
         }
         add(UniversalWallpaperEngine.SOURCE_CUSTOM_URL, getString(R.string.wallpaper_custom_url), ::showCustomUrlDialog)
 
-        val currentSource = wallpaperEngine!!.getCurrentSource()
+        val currentSource = UniversalWallpaperEngine.readSource(choices, initialConfig)
         val currentComp = choices.getString(UniversalWallpaperEngine.KEY_PLUGIN_COMPONENT, "").orEmpty()
         val checked = keys.indexOfFirst { k ->
             k == currentSource || (currentSource == UniversalWallpaperEngine.SOURCE_PLUGIN && k == "plugin:$currentComp")
@@ -559,7 +556,7 @@ class LauncherSettingsActivity : Activity() {
 
     private fun selectWallpaperSource(source: String, choiceValue: String? = null, broadcast: Boolean = true) {
         wallpaperPickGeneration++
-        wallpaperEngine?.setSource(source)
+        UniversalWallpaperEngine.writeSource(choices, source)
         choices.edit().apply {
             if (choiceValue != null) putString(Config.WALLPAPER_CHOICE_KEY, choiceValue) else remove(Config.WALLPAPER_CHOICE_KEY)
         }.apply()
@@ -585,11 +582,11 @@ class LauncherSettingsActivity : Activity() {
             getString(R.string.interval_30_min), getString(R.string.interval_1_hour),
             getString(R.string.interval_24_hour), getString(R.string.interval_on_completion)
         )
-        val current = wallpaperEngine!!.getRotationIntervalMinutes()
+        val current = UniversalWallpaperEngine.readRotationIntervalMinutes(choices, initialConfig)
         val checked = minutes.indexOf(current).let { if (it >= 0) it else 2 }
         showSingleChoice(R.string.wallpaper_rotation_label, labels, checked) { which ->
             minutes.getOrNull(which)?.let {
-                wallpaperEngine?.setRotationIntervalMinutes(it)
+                UniversalWallpaperEngine.writeRotationIntervalMinutes(choices, it)
                 changed(true); refresh(true)
             }
         }
@@ -685,7 +682,7 @@ class LauncherSettingsActivity : Activity() {
         val transparency = 100 - dockOpacity
         val radiusDp = Math.round(cardCornerRadius * 0.35f)
         summaryAppearance.text = getString(R.string.drawer_cat_appearance_summary, columns, transparency, radiusDp)
-        summaryWallpaper.text = resolveWallpaperSourceLabel(wallpaperEngine!!.getCurrentSource())
+        summaryWallpaper.text = resolveWallpaperSourceLabel(UniversalWallpaperEngine.readSource(choices, initialConfig))
         summaryMotion.text = getString(R.string.drawer_cat_motion_summary, getString(if (animations) R.string.on else R.string.off), cardFocusScale)
 
         if (appearanceBound) refreshAppearance(anim)
@@ -710,7 +707,7 @@ class LauncherSettingsActivity : Activity() {
     }
 
     private fun refreshWallpaper() {
-        val source = wallpaperEngine!!.getCurrentSource()
+        val source = UniversalWallpaperEngine.readSource(choices, initialConfig)
         val vis = if (source == UniversalWallpaperEngine.SOURCE_NONE) View.GONE else View.VISIBLE
         wallpaperControlsRow.visibility = vis
         wallpaperNextAction.visibility = vis
@@ -719,7 +716,7 @@ class LauncherSettingsActivity : Activity() {
         wallpaperSourceValue.text = sourceLabel
         wallpaperPreviewTitle.text = sourceLabel
 
-        val intervalMin = wallpaperEngine!!.getRotationIntervalMinutes()
+        val intervalMin = UniversalWallpaperEngine.readRotationIntervalMinutes(choices, initialConfig)
         wallpaperIntervalValue.text = when {
             intervalMin == 0 -> getString(R.string.interval_on_completion)
             intervalMin >= 60 -> getString(R.string.interval_hours_fmt, intervalMin / 60)
@@ -867,7 +864,6 @@ class LauncherSettingsActivity : Activity() {
         providerDiscoveryGeneration++
         ioLane.shutdownNow()
         localVideoController?.close()
-        wallpaperEngine?.close()
         super.onDestroy()
     }
 

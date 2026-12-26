@@ -31,7 +31,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.recyclerview.widget.RecyclerView
@@ -252,11 +251,17 @@ open class SkyView @JvmOverloads constructor(
         intensity = percent.coerceIn(0, 100)
         alpha = intensity / 100f
         visibility = if (intensity == 0) GONE else VISIBLE
-        if (intensity > 0) render(true)
+        if (intensity > 0) render(true) else releaseTexture()
     }
 
     fun update() { if (intensity > 0 && visibility == VISIBLE) render(false) }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (intensity > 0) render(true) }
+    override fun onDetachedFromWindow() { releaseTexture(); super.onDetachedFromWindow() }
+
+    private fun releaseTexture() {
+        background = null; drawable = null; lastMinute = -1
+        texture?.takeUnless { it.isRecycled }?.recycle(); texture = null
+    }
 
     private fun render(force: Boolean) {
         val now = Calendar.getInstance()
@@ -328,29 +333,23 @@ class TileMotion(
     private val parallaxPx = PARALLAX_DP * density
     private val densityPx = density
     private var lift = if (dock) elevation else 0f
-    private var amount = 0f
+    internal var amount = 0f
     private var target = 0f
-    private var tiltX = 0f
-    private var tiltY = 0f
-    private var bumpX = 0f
-    private var bumpY = 0f
+    internal var tiltX = 0f
+    internal var tiltY = 0f
+    internal var bumpX = 0f
+    internal var bumpY = 0f
 
-    private fun prop(name: String, get: () -> Float, set: (Float) -> Unit) =
-        object : FloatPropertyCompat<TileMotion>(name) {
-            override fun getValue(o: TileMotion) = get()
-            override fun setValue(o: TileMotion, v: Float) = set(v)
-        }
+    private val spring = SpringAnimation(this, AMOUNT_PROP).also { Motion.configureTileFocus(it, bounce) }
+    private var tiltSpringX: SpringAnimation? = null
+    private var tiltSpringY: SpringAnimation? = null
+    private var bumpSpringX: SpringAnimation? = null
+    private var bumpSpringY: SpringAnimation? = null
 
-    private val spring = SpringAnimation(this, prop("tileEmphasis", { amount }, ::apply)).also { Motion.configureTileFocus(it, bounce) }
-    private val tiltSpringX = SpringAnimation(this, prop("tileTiltX", { tiltX }) { tiltX = it; applyTilt() }).also(Motion::configureTileTilt)
-    private val tiltSpringY = SpringAnimation(this, prop("tileTiltY", { tiltY }) { tiltY = it; applyTilt() }).also(Motion::configureTileTilt)
-    private val bumpSpringX = SpringAnimation(this, prop("tileBumpX", { bumpX }) { bumpX = it; applyTranslation() }).also(Motion::configureEdgeBump)
-    private val bumpSpringY = SpringAnimation(this, prop("tileBumpY", { bumpY }) { bumpY = it; applyTranslation() }).also(Motion::configureEdgeBump)
-
-    init {
-        val release = DynamicAnimation.OnAnimationEndListener { _, _, _, _ -> syncLayerType() }
-        spring.addEndListener(release); tiltSpringX.addEndListener(release); tiltSpringY.addEndListener(release)
-    }
+    private fun requireTiltX() = tiltSpringX ?: SpringAnimation(this, TILT_X_PROP).also { Motion.configureTileTilt(it); tiltSpringX = it }
+    private fun requireTiltY() = tiltSpringY ?: SpringAnimation(this, TILT_Y_PROP).also { Motion.configureTileTilt(it); tiltSpringY = it }
+    private fun requireBumpX() = bumpSpringX ?: SpringAnimation(this, BUMP_X_PROP).also { Motion.configureEdgeBump(it); bumpSpringX = it }
+    private fun requireBumpY() = bumpSpringY ?: SpringAnimation(this, BUMP_Y_PROP).also { Motion.configureEdgeBump(it); bumpSpringY = it }
 
     fun setDock(dock: Boolean) {
         val next = if (dock) elevation else 0f
@@ -368,11 +367,13 @@ class TileMotion(
         if (!animate || (dirX == 0 && dirY == 0)) { clearTilt(); return }
         if (dirX != 0) {
             val s = if (dirX > 0) 1f else -1f
-            tiltX = s * 0.65f; tiltSpringX.setStartValue(tiltX); tiltSpringX.setStartVelocity(s * 3.5f); tiltSpringX.animateToFinalPosition(0f)
+            tiltX = s * 0.65f
+            requireTiltX().apply { setStartValue(tiltX); setStartVelocity(s * 3.5f); animateToFinalPosition(0f) }
         }
         if (dirY != 0) {
             val s = if (dirY > 0) 1f else -1f
-            tiltY = s * 0.65f; tiltSpringY.setStartValue(tiltY); tiltSpringY.setStartVelocity(s * 3.5f); tiltSpringY.animateToFinalPosition(0f)
+            tiltY = s * 0.65f
+            requireTiltY().apply { setStartValue(tiltY); setStartVelocity(s * 3.5f); animateToFinalPosition(0f) }
         }
         applyTilt(); syncLayerType()
     }
@@ -384,17 +385,19 @@ class TileMotion(
             val offset = Motion.edgeBumpOffsetPx(dirX, densityPx)
             val vel = (if (dirX > 0) 1f else -1f) * Motion.EDGE_BUMP_VELOCITY_DP * densityPx
             bumpX = offset
-            bumpSpringX.cancel(); bumpSpringX.setStartValue(offset); bumpSpringX.setStartVelocity(vel); bumpSpringX.animateToFinalPosition(0f)
+            requireBumpX().apply { cancel(); setStartValue(offset); setStartVelocity(vel); animateToFinalPosition(0f) }
             val s = if (dirX > 0) 1f else -1f
-            tiltX = s * 0.42f; tiltSpringX.setStartValue(tiltX); tiltSpringX.setStartVelocity(s * 2.2f); tiltSpringX.animateToFinalPosition(0f)
+            tiltX = s * 0.42f
+            requireTiltX().apply { setStartValue(tiltX); setStartVelocity(s * 2.2f); animateToFinalPosition(0f) }
         }
         if (dirY != 0) {
             val offset = Motion.edgeBumpOffsetPx(dirY, densityPx)
             val vel = (if (dirY > 0) 1f else -1f) * Motion.EDGE_BUMP_VELOCITY_DP * densityPx
             bumpY = offset
-            bumpSpringY.cancel(); bumpSpringY.setStartValue(offset); bumpSpringY.setStartVelocity(vel); bumpSpringY.animateToFinalPosition(0f)
+            requireBumpY().apply { cancel(); setStartValue(offset); setStartVelocity(vel); animateToFinalPosition(0f) }
             val s = if (dirY > 0) 1f else -1f
-            tiltY = s * 0.42f; tiltSpringY.setStartValue(tiltY); tiltSpringY.setStartVelocity(s * 2.2f); tiltSpringY.animateToFinalPosition(0f)
+            tiltY = s * 0.42f
+            requireTiltY().apply { setStartValue(tiltY); setStartVelocity(s * 2.2f); animateToFinalPosition(0f) }
         }
         applyTranslation(); applyTilt()
     }
@@ -403,13 +406,13 @@ class TileMotion(
     fun reset() { clearTilt(); clearBump(); moveTo(0f, false) }
 
     private fun clearTilt() {
-        tiltSpringX.cancel(); tiltSpringY.cancel()
+        tiltSpringX?.cancel(); tiltSpringY?.cancel()
         if (tiltX != 0f || tiltY != 0f) { tiltX = 0f; tiltY = 0f; applyTilt() }
         syncLayerType()
     }
 
     private fun clearBump() {
-        bumpSpringX.cancel(); bumpSpringY.cancel()
+        bumpSpringX?.cancel(); bumpSpringY?.cancel()
         if (bumpX != 0f || bumpY != 0f) { bumpX = 0f; bumpY = 0f; applyTranslation() }
     }
 
@@ -418,12 +421,12 @@ class TileMotion(
         if (card.layerType != View.LAYER_TYPE_NONE) card.setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
-    private fun applyTranslation() {
+    internal fun applyTranslation() {
         card.translationX = bumpX
         card.translationY = -lift * amount + bumpY
     }
 
-    private fun apply(value: Float) {
+    internal fun apply(value: Float) {
         amount = value
         val scale = 1f + scaleDelta * value
         card.scaleX = scale; card.scaleY = scale
@@ -432,7 +435,7 @@ class TileMotion(
         if (card.translationZ != targetZ) card.translationZ = targetZ
     }
 
-    private fun applyTilt() {
+    internal fun applyTilt() {
         card.rotationY = tiltDegrees(tiltX); card.rotationX = -tiltDegrees(tiltY)
         banner?.let { it.translationX = parallaxOffset(-tiltX, parallaxPx); it.translationY = parallaxOffset(-tiltY, parallaxPx) }
         icon?.let { it.translationX = parallaxOffset(-tiltX, parallaxPx * 1.25f); it.translationY = parallaxOffset(-tiltY, parallaxPx * 1.25f) }
@@ -442,6 +445,27 @@ class TileMotion(
         const val DOCK_LIFT_DP = 8f
         const val MAX_TILT_DEG = 2.8f
         const val PARALLAX_DP = 2.5f
+
+        private val AMOUNT_PROP = object : FloatPropertyCompat<TileMotion>("tileEmphasis") {
+            override fun getValue(o: TileMotion) = o.amount
+            override fun setValue(o: TileMotion, v: Float) = o.apply(v)
+        }
+        private val TILT_X_PROP = object : FloatPropertyCompat<TileMotion>("tileTiltX") {
+            override fun getValue(o: TileMotion) = o.tiltX
+            override fun setValue(o: TileMotion, v: Float) { o.tiltX = v; o.applyTilt() }
+        }
+        private val TILT_Y_PROP = object : FloatPropertyCompat<TileMotion>("tileTiltY") {
+            override fun getValue(o: TileMotion) = o.tiltY
+            override fun setValue(o: TileMotion, v: Float) { o.tiltY = v; o.applyTilt() }
+        }
+        private val BUMP_X_PROP = object : FloatPropertyCompat<TileMotion>("tileBumpX") {
+            override fun getValue(o: TileMotion) = o.bumpX
+            override fun setValue(o: TileMotion, v: Float) { o.bumpX = v; o.applyTranslation() }
+        }
+        private val BUMP_Y_PROP = object : FloatPropertyCompat<TileMotion>("tileBumpY") {
+            override fun getValue(o: TileMotion) = o.bumpY
+            override fun setValue(o: TileMotion, v: Float) { o.bumpY = v; o.applyTranslation() }
+        }
 
         fun influence(position: Int, focused: Int): Float = when {
             focused < 0 -> 0f
@@ -635,28 +659,36 @@ object HeroArt {
     const val H = 54
     private const val SATURATION = 1.7f
 
+    private class BlurBuffers {
+        val px = IntArray(W * H)
+        val scratch = IntArray(W * H)
+    }
+
+    private val buffers = ThreadLocal.withInitial(::BlurBuffers)
+
     fun from(live: Drawable?): Bitmap? {
         if (live == null) return null
         val d = live.constantState?.newDrawable()?.mutate() ?: live
         val saved = Rect(d.bounds)
-        val big = Bitmap.createBitmap(W * 4, H * 4, Bitmap.Config.ARGB_8888)
-        Canvas(big).apply { drawColor(Color.BLACK); d.setBounds(0, 0, big.width, big.height); d.draw(this) }
+        // Render directly at 2x target (192x108 -> 96x54): 75% less transient bitmap allocation than 4x with identical blur.
+        val half = Bitmap.createBitmap(W * 2, H * 2, Bitmap.Config.ARGB_8888)
+        Canvas(half).apply { drawColor(Color.BLACK); d.setBounds(0, 0, half.width, half.height); d.draw(this) }
         d.bounds = saved
-        val half = Bitmap.createScaledBitmap(big, W * 2, H * 2, true); big.recycle()
         val small = Bitmap.createScaledBitmap(half, W, H, true); half.recycle()
 
-        val px = IntArray(W * H).also { small.getPixels(it, 0, W, 0, 0, W, H) }
+        val buf = buffers.get()!!
+        val px = buf.px
+        val scratch = buf.scratch
+        small.getPixels(px, 0, W, 0, 0, W, H)
         for (i in px.indices) {
             val p = px[i]
-            val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
+            val r = (p ushr 16) and 0xFF; val g = (p ushr 8) and 0xFF; val b = p and 0xFF
             val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            px[i] = Color.rgb(
-                Math.round(lum + (r - lum) * SATURATION).coerceIn(0, 255),
-                Math.round(lum + (g - lum) * SATURATION).coerceIn(0, 255),
+            px[i] = 0xFF000000.toInt() or
+                (Math.round(lum + (r - lum) * SATURATION).coerceIn(0, 255) shl 16) or
+                (Math.round(lum + (g - lum) * SATURATION).coerceIn(0, 255) shl 8) or
                 Math.round(lum + (b - lum) * SATURATION).coerceIn(0, 255)
-            )
         }
-        val scratch = IntArray(px.size)
         repeat(3) { boxBlur(px, scratch, W, H, 2, true); boxBlur(scratch, px, W, H, 2, false) }
         val out = if (small.isMutable) small else small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() }
         out.setPixels(px, 0, W, 0, 0, W, H)

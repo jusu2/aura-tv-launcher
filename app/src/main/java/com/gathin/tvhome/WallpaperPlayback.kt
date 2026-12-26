@@ -602,13 +602,16 @@ internal class WallpaperPlayer(
 
     private fun hideTransitionImage(animate: Boolean, gen: Int) {
         image.animate().setListener(null); image.animate().cancel()
-        if (!animate || !active) {
-            image.alpha = 0f; image.visibility = View.GONE; image.setImageDrawable(null); updateBackdropCoverage(); return
+        val finishHide = {
+            image.alpha = 0f; image.visibility = View.GONE; image.setImageDrawable(null)
+            // Release the 8.3 MB static wallpaper once video playback owns the screen.
+            val stale = current
+            if (currentMediaVideo && stale != null) { current = null; scheduleRecycle(stale) }
+            updateBackdropCoverage()
         }
+        if (!animate || !active) { finishHide(); return }
         image.animate().alpha(0f).setDuration(420).setListener(endOnce {
-            if (!closed && gen == mediaGeneration && currentMediaVideo) {
-                image.alpha = 0f; image.visibility = View.GONE; image.setImageDrawable(null); updateBackdropCoverage()
-            }
+            if (!closed && gen == mediaGeneration && currentMediaVideo) finishHide()
         }).start()
     }
 

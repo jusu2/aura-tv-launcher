@@ -185,11 +185,11 @@ class TileRefresh {
 /** Resolution & memory budget for tile banners and icons, preserving native alpha and crisp Leanback assets. */
 object ArtworkBudget {
     private const val MIN_BANNER_W = 480
-    private const val MAX_BANNER_W = 960
+    private const val MAX_BANNER_W = 640
     private const val MIN_BANNER_H = 270
-    private const val MAX_BANNER_H = 540
+    private const val MAX_BANNER_H = 360
     private const val MIN_ICON_PX = 192
-    private const val MAX_ICON_PX = 320
+    private const val MAX_ICON_PX = 256
     private const val OVERSIZE_SLACK = 1.35f
 
     fun bannerBounds(tileWidthPx: Int, tileHeightPx: Int, focusScale: Float): IntArray {

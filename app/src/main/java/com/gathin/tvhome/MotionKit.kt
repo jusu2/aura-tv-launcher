@@ -32,7 +32,6 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.RecyclerView
 import java.lang.ref.WeakReference
-import java.util.WeakHashMap
 
 /** Unified TV motion language: single source of truth for spring physics, curves, and layer choreography. */
 internal object Motion {
@@ -315,12 +314,9 @@ internal class FocusMotion private constructor(private val root: View, policy: M
 
     private inner class Target(private val view: View) : View.OnAttachStateChangeListener {
         private val delta = minOf(0.04f, 12f * view.resources.displayMetrics.density / maxOf(1, view.width))
-        private var amount = 0f
+        var amount = 0f
         var goal = 0f
-        private val spring = SpringAnimation(this, object : FloatPropertyCompat<Target>("controlFocus") {
-            override fun getValue(t: Target) = t.amount
-            override fun setValue(t: Target, v: Float) = t.applyScale(v)
-        }).apply {
+        private val spring = SpringAnimation(this, TARGET_SCALE_PROP).apply {
             spring = SpringForce(0f).setStiffness(Motion.FOCUS_STIFFNESS).setDampingRatio(Motion.FOCUS_DAMPING)
             minimumVisibleChange = 0.002f
             addEndListener { _, _, _, _ -> running.remove(this@Target) }
@@ -345,7 +341,7 @@ internal class FocusMotion private constructor(private val root: View, policy: M
             }
         }
 
-        private fun applyScale(value: Float) {
+        fun applyScale(value: Float) {
             amount = value
             val scale = 1f + delta * value
             view.scaleX = scale; view.scaleY = scale
@@ -356,6 +352,11 @@ internal class FocusMotion private constructor(private val root: View, policy: M
     }
 
     companion object {
+        private val TARGET_SCALE_PROP = object : FloatPropertyCompat<Target>("controlFocus") {
+            override fun getValue(t: Target) = t.amount
+            override fun setValue(t: Target, v: Float) = t.applyScale(v)
+        }
+
         fun install(root: View) {
             if (root.getTag(R.id.focus_motion_surface) != null) return
             val motion = FocusMotion(root, Config.motionPolicy(root.context))
@@ -432,7 +433,9 @@ internal object OpticalGlass {
  * top sheen, and micro-grain into a compact half-res bitmap (75% less Mali-G31 fill-rate), then draws
  * a single scaled quad plus a full-resolution directional Fresnel hairline rim.
  */
-internal class GlassSurface private constructor(private val owner: View, fullScreen: Boolean) : Drawable() {
+internal class GlassSurface private constructor(owner: View, fullScreen: Boolean) : Drawable() {
+    // Weak ownership back-reference prevents strong-value -> key retention cycles across Activity lifecycles.
+    private val ownerRef = WeakReference(owner)
     private val res = owner.resources
     private val radius = if (fullScreen) 0f else res.getDimension(R.dimen.glass_panel_radius)
     private val strokeW = res.getDimension(R.dimen.glass_edge_width)
@@ -447,6 +450,7 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
     }
     private val area = RectF()
     private val rimArea = RectF()
+    private val localArea = RectF()
     private val matrix = Matrix()
     private val location = IntArray(2)
     private val baseTopColor = owner.context.getColor(R.color.glass_panel_top)
@@ -463,14 +467,18 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
 
     init {
         owner.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = Unit
-            override fun onViewDetachedFromWindow(v: View) { releaseCache() }
+            override fun onViewAttachedToWindow(v: View) { register(this@GlassSurface) }
+            override fun onViewDetachedFromWindow(v: View) {
+                releaseCache()
+                unregister(this@GlassSurface)
+            }
         })
     }
 
     private fun releaseCache() {
         cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
         cacheBitmap = null; cacheW = 0; cacheH = 0; cacheDirty = true
+        texture = null; shader = null; texturePaint.shader = null
     }
 
     private fun markDirty() { cacheDirty = true; invalidateSelf() }
@@ -518,7 +526,10 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
         if (appliedAccent != ambientAccent) { rebuildTintShader(h.toFloat()); cacheDirty = true }
         val bmp = texture
         val s = shader
-        if (s != null && bmp != null && !bmp.isRecycled && (x == Int.MIN_VALUE || (owner.translationX == 0f && owner.translationY == 0f))) {
+        val owner = ownerRef.get()
+        if (owner != null && s != null && bmp != null && !bmp.isRecycled
+            && (x == Int.MIN_VALUE || (owner.translationX == 0f && owner.translationY == 0f))
+        ) {
             owner.getLocationOnScreen(location)
             if (x != location[0] || y != location[1]) {
                 x = location[0]; y = location[1]
@@ -535,16 +546,16 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
         val out = if (existing != null && !existing.isRecycled && existing.width == bw && existing.height == bh) {
             existing.eraseColor(0); existing
         } else {
-            releaseCache()
+            cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
             Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { cacheBitmap = it }
         }
         val c = Canvas(out)
         c.scale(bw.toFloat() / w.toFloat(), bh.toFloat() / h.toFloat())
-        val local = RectF(0f, 0f, w.toFloat(), h.toFloat())
-        if (s != null && bmp != null && !bmp.isRecycled) c.drawRoundRect(local, radius, radius, texturePaint)
-        c.drawRoundRect(local, radius, radius, tint)
-        c.drawRoundRect(local, radius, radius, topSheen)
-        c.drawRoundRect(local, radius, radius, grain)
+        localArea.set(0f, 0f, w.toFloat(), h.toFloat())
+        if (s != null && bmp != null && !bmp.isRecycled) c.drawRoundRect(localArea, radius, radius, texturePaint)
+        c.drawRoundRect(localArea, radius, radius, tint)
+        c.drawRoundRect(localArea, radius, radius, topSheen)
+        c.drawRoundRect(localArea, radius, radius, grain)
         cacheW = w; cacheH = h; cacheDirty = false
         return out
     }
@@ -569,17 +580,56 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
     companion object {
         private var backdrop: Bitmap? = null
         @Volatile private var ambientAccent = 0
-        private val surfaces = WeakHashMap<View, GlassSurface>()
+        // Weak surface registry: zero strong reference to any View or Activity.
+        private val surfaces = ArrayList<WeakReference<GlassSurface>>(4)
         private var backdropObserver = WeakReference<Runnable>(null)
 
         fun currentBackdrop(): Bitmap? = backdrop?.takeUnless { it.isRecycled }
         fun setBackdropObserver(observer: Runnable?) { backdropObserver = WeakReference(observer) }
 
+        private fun register(surface: GlassSurface) {
+            var present = false
+            val it = surfaces.iterator()
+            while (it.hasNext()) {
+                val s = it.next().get()
+                if (s == null || s.ownerRef.get() == null) it.remove()
+                else if (s === surface) present = true
+            }
+            if (!present) surfaces.add(WeakReference(surface))
+        }
+
+        private fun unregister(surface: GlassSurface) {
+            val it = surfaces.iterator()
+            while (it.hasNext()) {
+                val s = it.next().get()
+                if (s == null || s === surface || s.ownerRef.get() == null) it.remove()
+            }
+        }
+
+        private fun notifySurfaces() {
+            val it = surfaces.iterator()
+            while (it.hasNext()) {
+                val s = it.next().get()
+                val view = s?.ownerRef?.get()
+                if (s == null || view == null) it.remove()
+                else { s.markDirty(); view.invalidate() }
+            }
+        }
+
+        internal fun activeSurfaceCount(): Int {
+            val it = surfaces.iterator()
+            while (it.hasNext()) {
+                val s = it.next().get()
+                if (s == null || s.ownerRef.get() == null) it.remove()
+            }
+            return surfaces.size
+        }
+
         fun updateBackdrop(bitmap: Bitmap?) {
             val safe = bitmap?.takeUnless { it.isRecycled }
             if (backdrop === safe) return
             backdrop = safe
-            for ((view, surface) in surfaces) { surface.markDirty(); view?.invalidate() }
+            notifySurfaces()
             backdropObserver.get()?.run()
         }
 
@@ -587,13 +637,13 @@ internal class GlassSurface private constructor(private val owner: View, fullScr
             val rgb = accentArgb and 0xFFFFFF
             if (ambientAccent == rgb) return
             ambientAccent = rgb
-            for ((view, surface) in surfaces) { surface.markDirty(); view?.invalidate() }
+            notifySurfaces()
         }
 
         fun apply(view: View, fullScreen: Boolean) {
             val surface = GlassSurface(view, fullScreen)
             view.background = surface
-            surfaces[view] = surface
+            register(surface)
         }
     }
 }

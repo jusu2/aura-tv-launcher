@@ -14,8 +14,12 @@ internal data class SettingsDiff(
     enum class Action { NONE, HOT_RELOAD, RECREATE }
 
     companion object {
+        private val NONE_DIFF = SettingsDiff(Action.NONE, false, false, false)
+        private val RECREATE_DIFF = SettingsDiff(Action.RECREATE, true, true, true)
+
         fun compare(prev: Config?, next: Config?): SettingsDiff {
-            if (prev == null || next == null) return SettingsDiff(Action.RECREATE, true, true, true)
+            if (prev == null || next == null) return RECREATE_DIFF
+            if (prev === next || prev.structuralEquals(next)) return NONE_DIFF
             val normalizedPrev = prev.copy(
                 wallpaperEnabled = next.wallpaperEnabled,
                 wallpaperSource = next.wallpaperSource,
@@ -29,9 +33,7 @@ internal data class SettingsDiff(
                 dockOpacity = next.dockOpacity,
                 cardCornerRadius = next.cardCornerRadius
             )
-            if (!normalizedPrev.structuralEquals(next)) {
-                return SettingsDiff(Action.RECREATE, true, true, true)
-            }
+            if (!normalizedPrev.structuralEquals(next)) return RECREATE_DIFF
             val wallpaperChanged = prev.wallpaperEnabled != next.wallpaperEnabled
                 || prev.wallpaperSource != next.wallpaperSource
                 || prev.wallpaperRotationMinutes != next.wallpaperRotationMinutes
@@ -42,11 +44,8 @@ internal data class SettingsDiff(
                 || prev.wallpapers != next.wallpapers
             val dockOpacityChanged = prev.dockOpacity != next.dockOpacity
             val radiusChanged = prev.cardCornerRadius != next.cardCornerRadius
-            return if (!wallpaperChanged && !dockOpacityChanged && !radiusChanged) {
-                SettingsDiff(Action.NONE, false, false, false)
-            } else {
-                SettingsDiff(Action.HOT_RELOAD, wallpaperChanged, dockOpacityChanged, radiusChanged)
-            }
+            return if (!wallpaperChanged && !dockOpacityChanged && !radiusChanged) NONE_DIFF
+            else SettingsDiff(Action.HOT_RELOAD, wallpaperChanged, dockOpacityChanged, radiusChanged)
         }
     }
 }

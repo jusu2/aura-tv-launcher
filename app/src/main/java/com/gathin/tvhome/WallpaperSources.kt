@@ -598,16 +598,10 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
     constructor(context: Context) : this(context, Config.cached(context) ?: Config.fastForColdStart(context))
 
     fun setListener(listener: WallpaperListener?) { this.listener = listener }
-    fun getCurrentSource(): String = prefs.getString(KEY_WALLPAPER_SOURCE, config.wallpaperSource) ?: config.wallpaperSource
-    fun getRotationIntervalMinutes(): Int =
-        prefs.getInt(KEY_ROTATION_INTERVAL, if (config.wallpaperRotationMinutes > 0) config.wallpaperRotationMinutes else DEFAULT_INTERVAL_MIN)
-    fun setRotationIntervalMinutes(minutes: Int) = prefs.edit().putInt(KEY_ROTATION_INTERVAL, minutes).apply()
-
-    fun setSource(source: String) {
-        prefs.edit().putString(KEY_WALLPAPER_SOURCE, source).apply {
-            if (source == SOURCE_CAROUSEL) { carouselSessionStarted = false; putInt(KEY_CAROUSEL_INDEX, 0) }
-        }.apply()
-    }
+    fun getCurrentSource(): String = readSource(prefs, config)
+    fun getRotationIntervalMinutes(): Int = readRotationIntervalMinutes(prefs, config)
+    fun setRotationIntervalMinutes(minutes: Int) = writeRotationIntervalMinutes(prefs, minutes)
+    fun setSource(source: String) = writeSource(prefs, source)
 
     fun onTick() {
         val src = getCurrentSource()
@@ -794,6 +788,21 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
         private const val KEY_CAROUSEL_INDEX = "wallpaper_carousel_index"
         const val DEFAULT_INTERVAL_MIN = 30
         private var carouselSessionStarted = false
+
+        internal fun readSource(prefs: android.content.SharedPreferences, config: Config): String =
+            prefs.getString(KEY_WALLPAPER_SOURCE, config.wallpaperSource) ?: config.wallpaperSource
+
+        fun writeSource(prefs: android.content.SharedPreferences, source: String) {
+            prefs.edit().putString(KEY_WALLPAPER_SOURCE, source).apply {
+                if (source == SOURCE_CAROUSEL) { carouselSessionStarted = false; putInt(KEY_CAROUSEL_INDEX, 0) }
+            }.apply()
+        }
+
+        internal fun readRotationIntervalMinutes(prefs: android.content.SharedPreferences, config: Config): Int =
+            prefs.getInt(KEY_ROTATION_INTERVAL, if (config.wallpaperRotationMinutes > 0) config.wallpaperRotationMinutes else DEFAULT_INTERVAL_MIN)
+
+        fun writeRotationIntervalMinutes(prefs: android.content.SharedPreferences, minutes: Int) =
+            prefs.edit().putInt(KEY_ROTATION_INTERVAL, minutes).apply()
 
         fun broadcastRotateNext(context: Context) {
             context.sendBroadcast(Intent(ACTION_WALLPAPER_ROTATED).setPackage(context.packageName))

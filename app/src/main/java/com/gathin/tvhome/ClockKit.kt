@@ -70,7 +70,7 @@ object Sun {
     }
 }
 
-/** Loads classical Chinese poetry/Ci lines once per process off the main thread without repetition. */
+/** Streams one classical Chinese poetry/Ci line via O(1)-RAM reservoir sampling (0 permanent heap retention). */
 object PoetryCatalog {
     fun interface Callback { fun onVerse(line: String) }
 
@@ -84,32 +84,48 @@ object PoetryCatalog {
     )
     private val random = Random()
     private val lock = Any()
-    @Volatile private var cachedLines: Array<String>? = null
-    private var lastIndex = -1
+    private var lastVerse: String? = null
 
     fun nextLine(context: Context, callback: Callback) {
-        cachedLines?.let { callback.onVerse(pickVerse(it)); return }
         val app = context.applicationContext
         AppExecutors.io().execute {
-            val lines = cachedLines ?: loadAsset(app).also { cachedLines = it }
-            val verse = pickVerse(lines)
+            val prev = synchronized(lock) { lastVerse }
+            val verse = sampleFromAsset(app, prev)
+            synchronized(lock) { lastVerse = verse }
             AppExecutors.main().post { callback.onVerse(verse) }
         }
     }
 
-    private fun pickVerse(lines: Array<String>): String {
-        if (lines.isEmpty()) return FALLBACK_LINES[0]
-        synchronized(lock) {
-            val idx = pickNextIndex(lines.size, lastIndex, random)
-            lastIndex = idx
-            return lines[idx]
-        }
+    private fun sampleFromAsset(context: Context, exclude: String?): String = try {
+        context.assets.open(ASSET_NAME).use { sampleOne(it, exclude, random) } ?: fallbackVerse(exclude)
+    } catch (e: IOException) {
+        Log.w(TAG, "Unable to read $ASSET_NAME, using built-in verses", e); fallbackVerse(exclude)
     }
 
-    private fun loadAsset(context: Context): Array<String> = try {
-        context.assets.open(ASSET_NAME).use { parse(it).takeIf { arr -> arr.isNotEmpty() } ?: FALLBACK_LINES }
-    } catch (e: IOException) {
-        Log.w(TAG, "Unable to read $ASSET_NAME, using built-in verses", e); FALLBACK_LINES
+    private fun fallbackVerse(exclude: String?): String {
+        val prevIdx = if (exclude == null) -1 else FALLBACK_LINES.indexOf(exclude)
+        val idx = pickNextIndex(FALLBACK_LINES.size, prevIdx, random)
+        return FALLBACK_LINES[if (idx >= 0) idx else 0]
+    }
+
+    /** Single-pass uniform reservoir sample over UTF-8 lines; retains only 1 String in heap. */
+    @Throws(IOException::class)
+    fun sampleOne(input: InputStream, exclude: String?, rng: Random): String? {
+        var chosen: String? = null
+        var firstSeen: String? = null
+        var eligible = 0
+        input.bufferedReader(StandardCharsets.UTF_8).use { r ->
+            while (true) {
+                val raw = r.readLine() ?: break
+                val line = raw.trim()
+                if (line.isEmpty()) continue
+                if (firstSeen == null) firstSeen = line
+                if (line == exclude) continue
+                eligible++
+                if (rng.nextInt(eligible) == 0) chosen = line
+            }
+        }
+        return chosen ?: firstSeen
     }
 
     @Throws(IOException::class)

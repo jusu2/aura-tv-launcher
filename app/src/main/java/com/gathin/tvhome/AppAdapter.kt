@@ -370,7 +370,7 @@ open class AppAdapter internal constructor(
                 val pos = items.indexOf(entry)
                 if (pos < 0) return@post
                 entry.banner = banner; entry.icon = icon; entry.ambient = color
-                entry.backdrop = plate; entry.backdropDrawable = null; entry.artworkState.completed()
+                entry.backdrop = plate; entry.backdropDrawable = null; entry.artworkSource = null; entry.artworkState.completed()
                 notifyItemChanged(pos, ARTWORK_CHANGED)
                 listener.onTileArtworkLoaded(pos)
             }
@@ -520,8 +520,9 @@ open class AppAdapter internal constructor(
             h.card.background = if (e.banner != null && e.banner!!.opacity == PixelFormat.OPAQUE) null else h.cardBackground
             if ((uniformTiles || customStyle == AppCustomizationManager.STYLE_ADAPTIVE_ICON) && e.banner == null) {
                 if (e.backdropDrawable == null) {
-                    if (e.backdrop == null) e.backdrop = ColorEngine.buildTileBackdrop(e.icon, if (e.ambient != 0) e.ambient else 0xFF444444.toInt(), ICON_SHARE)
-                    e.backdropDrawable = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop)
+                    val colors = e.backdrop ?: ColorEngine.buildTileBackdrop(e.icon, if (e.ambient != 0) e.ambient else 0xFF444444.toInt(), ICON_SHARE)
+                    e.backdropDrawable = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
+                    e.backdrop = null
                 }
                 h.card.background = e.backdropDrawable
             }

@@ -2,7 +2,6 @@
 
 package com.gathin.tvhome
 
-import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -44,17 +43,9 @@ class GlassSwitchView @JvmOverloads constructor(
     private val trackRect = RectF()
     private val thumbRect = RectF()
     private var checked = false
-    private var progress = 0f
-    private var squish = 0f
-    private val spring = SpringAnimation(this, object : FloatPropertyCompat<GlassSwitchView>("switchProgress") {
-        override fun getValue(v: GlassSwitchView) = v.progress
-        override fun setValue(v: GlassSwitchView, value: Float) {
-            val delta = abs(value - v.progress)
-            v.progress = value
-            v.squish = minOf(0.22f, delta * 2.2f)
-            v.invalidate()
-        }
-    }).apply {
+    internal var progress = 0f
+    internal var squish = 0f
+    private val spring = SpringAnimation(this, PROGRESS_PROP).apply {
         Motion.configureSwitch(this)
         addEndListener { _, _, _, _ -> if (squish != 0f) { squish = 0f; invalidate() } }
     }
@@ -93,8 +84,8 @@ class GlassSwitchView @JvmOverloads constructor(
         val inset = density * 0.5f
         trackRect.set(inset, inset, w - inset, h - inset)
         val r = (h - 2f * inset) * 0.5f
-        trackPaint.color = EVAL.evaluate(clamped, trackOff, trackOn) as Int
-        rimPaint.color = EVAL.evaluate(clamped, rimOff, rimOn) as Int
+        trackPaint.color = ColorEngine.lerpArgb(trackOff, trackOn, clamped)
+        rimPaint.color = ColorEngine.lerpArgb(rimOff, rimOn, clamped)
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
         canvas.drawRoundRect(trackRect, r, r, rimPaint)
         val pad = 3.2f * density
@@ -113,7 +104,17 @@ class GlassSwitchView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() { spring.cancel(); squish = 0f; super.onDetachedFromWindow() }
-    companion object { private val EVAL = ArgbEvaluator() }
+    companion object {
+        private val PROGRESS_PROP = object : FloatPropertyCompat<GlassSwitchView>("switchProgress") {
+            override fun getValue(v: GlassSwitchView) = v.progress
+            override fun setValue(v: GlassSwitchView, value: Float) {
+                val delta = abs(value - v.progress)
+                v.progress = value
+                v.squish = minOf(0.22f, delta * 2.2f)
+                v.invalidate()
+            }
+        }
+    }
 }
 
 /** Zero-allocation spring-driven glowing progress track with a11y progress semantics for inline D-pad tuning. */
@@ -130,12 +131,9 @@ class InlineStepperTrackView @JvmOverloads constructor(
     private val fillEnd = context.getColor(R.color.drawer_track_fill_end)
     private val trackRect = RectF()
     private val fillRect = RectF()
-    private var fraction = 0f
+    internal var fraction = 0f
     private var activeFocus = false
-    private val spring = SpringAnimation(this, object : FloatPropertyCompat<InlineStepperTrackView>("stepperFraction") {
-        override fun getValue(v: InlineStepperTrackView) = v.fraction
-        override fun setValue(v: InlineStepperTrackView, value: Float) { v.fraction = value; v.invalidate() }
-    }).also(Motion::configureStepper)
+    private val spring = SpringAnimation(this, FRACTION_PROP).also(Motion::configureStepper)
 
     init {
         isFocusable = false; isClickable = false
@@ -190,6 +188,11 @@ class InlineStepperTrackView @JvmOverloads constructor(
     override fun onDetachedFromWindow() { spring.cancel(); super.onDetachedFromWindow() }
 
     companion object {
+        private val FRACTION_PROP = object : FloatPropertyCompat<InlineStepperTrackView>("stepperFraction") {
+            override fun getValue(v: InlineStepperTrackView) = v.fraction
+            override fun setValue(v: InlineStepperTrackView, value: Float) { v.fraction = value; v.invalidate() }
+        }
+
         fun stepValue(current: Int, delta: Int, min: Int, max: Int) = (current + delta).coerceIn(min, max)
     }
 }

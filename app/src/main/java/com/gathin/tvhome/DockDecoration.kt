@@ -44,22 +44,24 @@ open class DockDecoration constructor(
     private val pagedDock = !singleRow && rowsBelowDock == 0
 
     private var host: RecyclerView? = null
-    private var expansion = 0f
-    private var lightX = Float.NaN
+    internal var expansion = 0f
+    internal var lightX = Float.NaN
     private var focusedPosition = -1
     private var currentPage = 0
     private var totalPages = 1
-    private var pagePos = 0f
+    internal var pagePos = 0f
 
-    private fun spring(name: String, get: () -> Float, set: (Float) -> Unit) =
-        SpringAnimation(this, object : FloatPropertyCompat<DockDecoration>(name) {
-            override fun getValue(d: DockDecoration) = get()
-            override fun setValue(d: DockDecoration, v: Float) { set(v); host?.invalidate() }
-        })
+    internal fun invalidateHost() { host?.invalidate() }
 
-    private val stretch = spring("dockStretch", { expansion }) { expansion = it }.also(Motion::configureDockStretch)
-    private val lightSpring = spring("dockLightX", { if (lightX.isNaN()) 0f else lightX }) { lightX = it }.also(Motion::configureDockLight)
-    private val pageSpring = spring("dockPagePos", { pagePos }) { pagePos = it }.also(Motion::configureDockPage)
+    private val stretch = SpringAnimation(this, STRETCH_PROP).also(Motion::configureDockStretch)
+    private var lightSpring: SpringAnimation? = null
+    private var pageSpring: SpringAnimation? = null
+
+    private fun requireLightSpring(): SpringAnimation =
+        lightSpring ?: SpringAnimation(this, LIGHT_PROP).also { Motion.configureDockLight(it); lightSpring = it }
+
+    private fun requirePageSpring(): SpringAnimation =
+        pageSpring ?: SpringAnimation(this, PAGE_PROP).also { Motion.configureDockPage(it); pageSpring = it }
 
     private val bandGradient = LinearGradient(
         0f, 0f, 0f, 1f,
@@ -96,9 +98,12 @@ open class DockDecoration constructor(
 
     private val rimLightMatrix = Matrix()
     private val shaderMatrix = Matrix()
+    private val edgeMatrix = Matrix()
     private val backdropMatrix = Matrix()
     private val rect = RectF()
+    private val edgeRect = RectF()
     private val baseRect = RectF()
+    private val slabLocal = RectF()
     private val poolDst = RectF()
     private val dotRect = RectF()
     private val gridLocation = IntArray(2)
@@ -158,6 +163,7 @@ open class DockDecoration constructor(
         if (slabOpacityAlpha == alpha) return
         slabOpacityAlpha = alpha
         slabPaint.alpha = alpha
+        edge.alpha = alpha
         host?.invalidate()
     }
 
@@ -179,9 +185,9 @@ open class DockDecoration constructor(
 
     fun setFocusTarget(centerX: Float, accentArgb: Int, animate: Boolean) {
         if (lightX.isNaN() || !animate) {
-            lightSpring.cancel(); lightX = centerX; lightSpring.spring.finalPosition = centerX
-        } else if (abs(centerX - lightX) > 0.5f || lightSpring.isRunning) {
-            lightSpring.animateToFinalPosition(centerX)
+            lightSpring?.cancel(); lightX = centerX; lightSpring?.spring?.finalPosition = centerX
+        } else if (abs(centerX - lightX) > 0.5f || lightSpring?.isRunning == true) {
+            requireLightSpring().animateToFinalPosition(centerX)
         }
         val nextRgb = if (accentArgb == 0) 0xE8F0FF else ColorEngine.liftTowardsWhite(accentArgb, 0.25f) and 0xFFFFFF
         if (nextRgb != targetPoolRgb || currentPoolRgb < 0) {
@@ -203,18 +209,18 @@ open class DockDecoration constructor(
         val countChanged = totalPages != t
         totalPages = t; currentPage = p
         if (!animate || countChanged) {
-            pageSpring.cancel(); pagePos = p.toFloat(); pageSpring.spring.finalPosition = p.toFloat(); host?.invalidate()
-        } else pageSpring.animateToFinalPosition(p.toFloat())
+            pageSpring?.cancel(); pagePos = p.toFloat(); pageSpring?.spring?.finalPosition = p.toFloat(); host?.invalidate()
+        } else requirePageSpring().animateToFinalPosition(p.toFloat())
     }
 
     private fun settleLightAndPool() {
-        lightSpring.cancel()
+        lightSpring?.cancel()
         if (poolAnimator.isRunning) poolAnimator.cancel()
         if (targetPoolRgb >= 0) currentPoolRgb = targetPoolRgb
     }
 
     fun settle() {
-        stretch.cancel(); pageSpring.cancel(); settleLightAndPool()
+        stretch.cancel(); pageSpring?.cancel(); settleLightAndPool()
         expansion = if (focusedPosition >= 0) 1f else 0f; pagePos = currentPage.toFloat()
         host?.invalidate()
     }
@@ -270,6 +276,14 @@ open class DockDecoration constructor(
         if (drawBand) {
             val slab = ensureSlabCache(parent, radius)
             if (slab != null) c.drawBitmap(slab, null, rect, slabPaint)
+            // Full-resolution Fresnel hairline rim drawn directly over the half-res frosted slab (75% less VRAM, 100% crisp border).
+            val halfStroke = edge.strokeWidth * 0.5f
+            edgeRect.set(rect.left + halfStroke, rect.top + halfStroke, rect.right - halfStroke, rect.bottom - halfStroke)
+            edgeMatrix.setScale(1f, maxOf(1f, edgeRect.height()))
+            edgeMatrix.postTranslate(0f, edgeRect.top)
+            edgeGradient.setLocalMatrix(edgeMatrix)
+            val rimR = maxOf(0f, radius - halfStroke)
+            c.drawRoundRect(edgeRect, rimR, rimR, edge)
 
             val lightFactor = expansion.coerceIn(0f, 1f)
             if (!lightX.isNaN() && lightFactor > 0.01f) {
@@ -294,14 +308,20 @@ open class DockDecoration constructor(
         ) {
             return existing
         }
-        slabCache?.takeUnless { it.isRecycled }?.recycle()
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        // Half-resolution pre-baked fill cuts CPU+GPU dock VRAM by 4x (75%) with zero visual loss on blurred glass.
+        val bw = maxOf(2, w / 2); val bh = maxOf(2, h / 2)
+        val bmp = if (existing != null && !existing.isRecycled && existing.width == bw && existing.height == bh) {
+            existing.eraseColor(0); existing
+        } else {
+            slabCache?.takeUnless { it.isRecycled }?.recycle()
+            Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { slabCache = it }
+        }
         val canvas = Canvas(bmp)
-        val local = RectF(0f, 0f, w.toFloat(), h.toFloat())
-        shaderMatrix.setScale(1f, local.height())
+        canvas.scale(bw.toFloat() / w.toFloat(), bh.toFloat() / h.toFloat())
+        slabLocal.set(0f, 0f, w.toFloat(), h.toFloat())
+        shaderMatrix.setScale(1f, slabLocal.height())
         bandGradient.setLocalMatrix(shaderMatrix)
         topSheenGradient.setLocalMatrix(shaderMatrix)
-        edgeGradient.setLocalMatrix(shaderMatrix)
 
         if (backdropShader != null) {
             canvas.save()
@@ -309,16 +329,13 @@ open class DockDecoration constructor(
             canvas.drawRoundRect(baseRect, radius, radius, frost)
             canvas.restore()
         } else if (lightGlass) {
-            canvas.drawRoundRect(local, radius, radius, backing)
+            canvas.drawRoundRect(slabLocal, radius, radius, backing)
         }
-        canvas.drawRoundRect(local, radius, radius, band)
-        canvas.drawRoundRect(local, radius, radius, topSheen)
-        canvas.drawRoundRect(local, radius, radius, grain)
-        val halfStroke = edge.strokeWidth * 0.5f
-        local.inset(halfStroke, halfStroke)
-        canvas.drawRoundRect(local, maxOf(0f, radius - halfStroke), maxOf(0f, radius - halfStroke), edge)
+        canvas.drawRoundRect(slabLocal, radius, radius, band)
+        canvas.drawRoundRect(slabLocal, radius, radius, topSheen)
+        canvas.drawRoundRect(slabLocal, radius, radius, grain)
 
-        slabCache = bmp; slabW = w; slabH = h; slabRadius = radius
+        slabW = w; slabH = h; slabRadius = radius
         slabBackdropGen = backdropGeneration
         slabBaseLeft = bl; slabBaseTop = bt
         return bmp
@@ -446,6 +463,19 @@ open class DockDecoration constructor(
     }
 
     companion object {
+        private val STRETCH_PROP = object : FloatPropertyCompat<DockDecoration>("dockStretch") {
+            override fun getValue(d: DockDecoration) = d.expansion
+            override fun setValue(d: DockDecoration, v: Float) { d.expansion = v; d.invalidateHost() }
+        }
+        private val LIGHT_PROP = object : FloatPropertyCompat<DockDecoration>("dockLightX") {
+            override fun getValue(d: DockDecoration) = if (d.lightX.isNaN()) 0f else d.lightX
+            override fun setValue(d: DockDecoration, v: Float) { d.lightX = v; d.invalidateHost() }
+        }
+        private val PAGE_PROP = object : FloatPropertyCompat<DockDecoration>("dockPagePos") {
+            override fun getValue(d: DockDecoration) = d.pagePos
+            override fun setValue(d: DockDecoration, v: Float) { d.pagePos = v; d.invalidateHost() }
+        }
+
         fun radiusPx(tileRadiusPx: Float, paddingPx: Float): Float = tileRadiusPx + paddingPx
         fun pageCount(appCount: Int, columns: Int): Int = if (columns <= 0 || appCount <= 0) 1 else (appCount + columns - 1) / columns
         fun pageIndex(position: Int, columns: Int, totalPages: Int): Int =

@@ -22,7 +22,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Process-wide bounded daemon pools with 30s idle reclamation for 2 GB Android TV hardware. */
 object AppExecutors {
     private val ioPool = boundedPool("aura-io", 2)
-    private val decodePool = boundedPool("aura-decode", 2)
+    // Serialize heavy bitmap decodes on <=4-core 2 GB TV SoCs to halve peak native decode RAM.
+    private val decodePool = boundedPool("aura-decode", if (Runtime.getRuntime().availableProcessors() <= 4) 1 else 2)
     private val networkPool = boundedPool("aura-net", 2)
     private val downloadPool = boundedPool("aura-dl", 1)
     private val diskWritePool = boundedPool("aura-persist", 1)
@@ -59,7 +60,7 @@ inline fun Activity.postIfAlive(crossinline block: () -> Unit) {
 
 /** Validates remote URLs, blocks HTTPS->HTTP downgrades, and prevents loopback/link-local/cross-boundary SSRF. */
 object UrlSafety {
-    const val USER_AGENT = "AuraTVLauncher/4.2 (AndroidTV)"
+    const val USER_AGENT = "AuraTVLauncher/4.3 (AndroidTV)"
     const val DEFAULT_MAX_REDIRECTS = 5
 
     fun isSupportedRemoteUrl(rawUrl: String?): Boolean {
