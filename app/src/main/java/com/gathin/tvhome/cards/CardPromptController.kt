@@ -12,12 +12,13 @@ import android.view.Window
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.postIfAlive
 
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.glass.GlassOverlays
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.motion.FocusMotion
 
@@ -57,7 +58,7 @@ internal class CardPromptController(
 
     fun showModuleCards() {
         if (cards.isEmpty() || !CardFeature.working()) {
-            Toast.makeText(activity, R.string.no_module_cards, Toast.LENGTH_SHORT).show(); return
+            GlassHud.show(activity, R.string.no_module_cards); return
         }
         CardFeature.run({ showModuleCardsNow(); Unit }, Unit)
     }
@@ -93,7 +94,6 @@ internal class CardPromptController(
             window?.let {
                 it.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 it.setLayout((440 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-                it.setDimAmount(0.6f)
             }
         }
         var decided = false
@@ -104,7 +104,7 @@ internal class CardPromptController(
         }
         keep.setOnClickListener(choose); show.setOnClickListener(choose)
         dialog.setOnCancelListener { choose.onClick(keep) }
-        dialog.setOnDismissListener { if (cardPrompt === dialog) cardPrompt = null }
+        GlassOverlays.configureModalDialog(dialog) { if (cardPrompt === dialog) cardPrompt = null }
         val keys = View.OnKeyListener { v, code, ev ->
             if (ev.action != KeyEvent.ACTION_DOWN) return@OnKeyListener false
             code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
@@ -120,7 +120,7 @@ internal class CardPromptController(
         AppExecutors.diskWrite().execute {
             val saved = CardFeature.run({ Cards.decide(storeFile, card, show) }, false)
             activity.postIfAlive {
-                if (!saved) { Toast.makeText(activity, R.string.card_not_saved, Toast.LENGTH_SHORT).show(); promptsPaused = true }
+                if (!saved) { GlassHud.show(activity, R.string.card_not_saved); promptsPaused = true }
                 host.reloadApps(false); afterSave()
             }
         }

@@ -15,6 +15,7 @@ import com.gathin.tvhome.R
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionFeedback
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
 import java.util.Locale
 import kotlin.math.abs
@@ -112,7 +113,7 @@ internal class AppearanceMotionPages(
         page.findViewById<View>(R.id.backAppearance).setOnClickListener { host.navigateBack() }
 
         bindChoiceButtons(page, intArrayOf(R.id.columns4, R.id.columns5, R.id.columns6, R.id.columns7),
-            columnChoices, 4, "columns", { columns }) { columns = it }
+            columnChoices, 4, Config.KEY_COLUMNS, { columns }) { columns = it }
         bindChoiceButtons(page, intArrayOf(R.id.rows0, R.id.rows1, R.id.rows2, R.id.rows3),
             rowChoices, 0, Config.ROWS_BELOW_DOCK_KEY, { rowsBelowDock }) { rowsBelowDock = it }
 
@@ -189,7 +190,7 @@ internal class AppearanceMotionPages(
         animationsChoice.setOnClickListener {
             animations = !animations
             if (!animations) advancedEffects = false
-            host.choices.edit().putBoolean("animations", animations).putBoolean("advanced_effects", advancedEffects).apply()
+            host.choices.edit().putBoolean(Config.KEY_ANIMATIONS, animations).putBoolean(Config.KEY_ADVANCED_EFFECTS, advancedEffects).apply()
             onMotionFlagsChanged(animations, host.reducedMotion)
             host.notifyChanged(false); host.refreshAll(true)
         }
@@ -285,7 +286,7 @@ internal class AppearanceMotionPages(
             val current = getter()
             val next = InlineStepperTrackView.stepValue(current, if (increase) step else -step, min, max)
             if (next != current) {
-                row.playSoundEffect(if (increase) SoundEffectConstants.NAVIGATION_RIGHT else SoundEffectConstants.NAVIGATION_LEFT)
+                MotionFeedback.play(row, if (increase) SoundEffectConstants.NAVIGATION_RIGHT else SoundEffectConstants.NAVIGATION_LEFT)
                 setter(next)
             } else if (animations && !host.reducedMotion) {
                 Motion.edgeBump(row, if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, 0, host.reducedMotion)
@@ -296,7 +297,7 @@ internal class AppearanceMotionPages(
 
     private fun setAdvanced(enabled: Boolean) {
         advancedEffects = enabled
-        host.choices.edit().putBoolean("advanced_effects", enabled).apply()
+        host.choices.edit().putBoolean(Config.KEY_ADVANCED_EFFECTS, enabled).apply()
         host.notifyChanged(false); host.refreshAll(true)
     }
 
@@ -357,7 +358,7 @@ internal class AppearanceMotionPages(
             AppCustomizationManager.STYLE_MINIMAL_ICON
         )
         val CHOICE_KEYS = arrayOf(
-            "columns", Config.ROWS_BELOW_DOCK_KEY, "animations", "advanced_effects",
+            Config.KEY_COLUMNS, Config.ROWS_BELOW_DOCK_KEY, Config.KEY_ANIMATIONS, Config.KEY_ADVANCED_EFFECTS,
             Config.WALLPAPER_CHOICE_KEY, Config.DOCK_OPACITY_KEY, UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE,
             Config.KEY_CARD_RADIUS, Config.KEY_CARD_SPACING, Config.KEY_CARD_FOCUS_SCALE,
             Config.KEY_ICON_STYLE, OpenOnStart.KEY

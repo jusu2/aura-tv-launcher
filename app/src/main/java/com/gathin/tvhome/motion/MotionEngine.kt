@@ -3,6 +3,8 @@ package com.gathin.tvhome.motion
 import android.animation.ValueAnimator
 import android.content.Context
 import android.os.Build
+import android.view.KeyEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -391,6 +393,114 @@ internal object MotionTransitions {
     fun lerpArgb(start: Int, end: Int, fraction: Float): Int = ColorEngine.lerpArgb(start, end, fraction)
 }
 
+/**
+ * Unified 10-foot D-pad tactile & acoustic feedback:
+ * confirm-key release anti-bleed, vertical menu boundary elastic edge-bump, and toggleable UI sound.
+ */
+internal object MotionFeedback {
+    /** Plays an Android TV navigation/click sound effect when Aura sound feedback is enabled. */
+    fun play(view: View?, effect: Int) {
+        if (view == null) return
+        val enabled = view.context.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(Config.KEY_SOUND_EFFECTS, true)
+        if (enabled) view.playSoundEffect(effect)
+    }
+
+    /**
+     * Guards D-pad OK / Enter so holding OK to open a menu never activates its first row on key-up.
+     * Plays unified click feedback on confirmed activation.
+     */
+    fun bindConfirmKey(row: View, onActivate: Runnable) {
+        row.setOnClickListener {
+            play(row, SoundEffectConstants.CLICK)
+            onActivate.run()
+        }
+        var pressed = false
+        row.setOnKeyListener { v, code, ev ->
+            if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return@setOnKeyListener false
+            if (ev.action == KeyEvent.ACTION_DOWN) {
+                if (ev.repeatCount == 0) pressed = true
+                return@setOnKeyListener true
+            }
+            val fire = pressed
+            pressed = false
+            if (fire) {
+                play(v, SoundEffectConstants.CLICK)
+                onActivate.run()
+            }
+            true
+        }
+    }
+
+    /**
+     * Combines confirm-key anti-bleed with vertical-menu dead-end boundary clamping and elastic [Motion.edgeBump],
+     * giving every popup menu consistent tvOS tactile & acoustic polish.
+     */
+    fun bindMenuRowKeys(
+        row: View,
+        container: ViewGroup,
+        reducedMotion: Boolean,
+        clampHorizontal: Boolean = true,
+        onActivate: Runnable
+    ) {
+        row.setOnClickListener {
+            play(row, SoundEffectConstants.CLICK)
+            onActivate.run()
+        }
+        var pressed = false
+        row.setOnKeyListener { v, code, ev ->
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                if (ev.action == KeyEvent.ACTION_DOWN) {
+                    if (ev.repeatCount == 0) pressed = true
+                    return@setOnKeyListener true
+                }
+                val fire = pressed
+                pressed = false
+                if (fire) {
+                    play(v, SoundEffectConstants.CLICK)
+                    onActivate.run()
+                }
+                return@setOnKeyListener true
+            }
+            if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            if (clampHorizontal && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                Motion.edgeBump(v, if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, 0, reducedMotion)
+                return@setOnKeyListener true
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                val first = firstFocusableChild(container)
+                val last = lastFocusableChild(container)
+                if (code == KeyEvent.KEYCODE_DPAD_UP && v === first) {
+                    Motion.edgeBump(v, 0, -1, reducedMotion)
+                    return@setOnKeyListener true
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN && v === last) {
+                    Motion.edgeBump(v, 0, 1, reducedMotion)
+                    return@setOnKeyListener true
+                }
+                play(v, if (code == KeyEvent.KEYCODE_DPAD_UP) SoundEffectConstants.NAVIGATION_UP else SoundEffectConstants.NAVIGATION_DOWN)
+            }
+            false
+        }
+    }
+
+    private fun firstFocusableChild(container: ViewGroup): View? {
+        for (i in 0 until container.childCount) {
+            val child = container.getChildAt(i)
+            if (child.visibility == View.VISIBLE && child.isFocusable) return child
+        }
+        return null
+    }
+
+    private fun lastFocusableChild(container: ViewGroup): View? {
+        for (i in container.childCount - 1 downTo 0) {
+            val child = container.getChildAt(i)
+            if (child.visibility == View.VISIBLE && child.isFocusable) return child
+        }
+        return null
+    }
+}
+
 /** One focus policy per surface with lazily allocated, reusable springs on visited controls. */
 internal class FocusMotion private constructor(private val root: View, policy: Motion.Policy) :
     View.OnAttachStateChangeListener, ViewTreeObserver.OnGlobalFocusChangeListener,
@@ -401,7 +511,7 @@ internal class FocusMotion private constructor(private val root: View, policy: M
     private val running = HashSet<Target>()
     private var observer: ViewTreeObserver? = null
 
-    private fun enabled() = !reduced && choices.getBoolean("animations", animations) && ValueAnimator.areAnimatorsEnabled()
+    private fun enabled() = !reduced && choices.getBoolean(Config.KEY_ANIMATIONS, animations) && ValueAnimator.areAnimatorsEnabled()
 
     override fun onGlobalFocusChanged(oldFocus: View?, newFocus: View?) { move(oldFocus, false); move(newFocus, true) }
 

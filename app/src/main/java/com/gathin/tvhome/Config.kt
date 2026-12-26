@@ -162,6 +162,11 @@ internal data class Config(
         const val FILE_NAME = "config.json"
         const val WALLPAPER_NAME = "wallpaper.jpg"
         const val SETTINGS_NAME = "launcher_settings"
+        const val KEY_COLUMNS = "columns"
+        const val KEY_ANIMATIONS = "animations"
+        const val KEY_ADVANCED_EFFECTS = "advanced_effects"
+        const val KEY_CUSTOM_WALLPAPER_FEED_URL = "custom_wallpaper_feed_url"
+        const val KEY_SOUND_EFFECTS = "sound_effects"
         const val ROWS_BELOW_DOCK_KEY = "rows_below_dock"
         const val WALLPAPER_CHOICE_KEY = "wallpaper_choice"
         const val DOCK_OPACITY_KEY = "dock_opacity"
@@ -176,6 +181,13 @@ internal data class Config(
         const val DEFAULT_ICON_STYLE = AppCustomizationManager.STYLE_LIQUID_GLASS
         const val CARD_RADIUS_SCALE = 0.50f
 
+        val SAFE_MODE_RESET_KEYS = arrayOf(
+            UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE,
+            WALLPAPER_CHOICE_KEY,
+            KEY_CUSTOM_WALLPAPER_FEED_URL,
+            KEY_ADVANCED_EFFECTS
+        )
+
         /** Single source of truth: maps 0..100 slider preference linearly into 0..50 dp (squircle through full pill capsule). */
         fun cardCornerRadiusDp(sliderValue: Int): Int = Math.round(sliderValue.coerceIn(0, 100) * CARD_RADIUS_SCALE)
         const val GLOW_RADIAL = "radial"
@@ -187,7 +199,7 @@ internal data class Config(
         private const val THEME_REVISION_NAME = "theme_revision"
         private const val THEME_SIGNATURE_KEY = "theme_signature"
         private val THEME_RESET_KEYS = arrayOf(
-            "columns", "animations", "advanced_effects", ROWS_BELOW_DOCK_KEY,
+            KEY_COLUMNS, KEY_ANIMATIONS, KEY_ADVANCED_EFFECTS, ROWS_BELOW_DOCK_KEY,
             WALLPAPER_CHOICE_KEY, DOCK_OPACITY_KEY,
             UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE, UniversalWallpaperEngine.KEY_ROTATION_INTERVAL
         )
@@ -247,7 +259,7 @@ internal data class Config(
         fun motionPolicy(ctx: Context): Motion.Policy {
             val cfg = cached(ctx) ?: fastForColdStart(ctx)
             val anim = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE)
-                .getBoolean("animations", cfg.animations)
+                .getBoolean(KEY_ANIMATIONS, cfg.animations)
             return Motion.Policy(anim, cfg.reducedMotion, cfg.focusOvershoot, cfg.advancedEffects)
         }
 
@@ -294,8 +306,8 @@ internal data class Config(
 
             val choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE)
             if (mounted) synchronized(themeSyncLock) { syncThemeChoices(choices, dir, file) }
-            val columns = choices.getInt("columns", intIn(R.integer.columns, "columns", 1, 8))
-                .takeIf { it in 4..7 } ?: intIn(R.integer.columns, "columns", 1, 8)
+            val columns = choices.getInt(KEY_COLUMNS, intIn(R.integer.columns, KEY_COLUMNS, 1, 8))
+                .takeIf { it in 4..7 } ?: intIn(R.integer.columns, KEY_COLUMNS, 1, 8)
             val rowsBelowDock = choices.getInt(ROWS_BELOW_DOCK_KEY, intIn(R.integer.rows_below_dock, "rows_below_dock", 0, 3))
                 .takeIf { it in 0..3 } ?: intIn(R.integer.rows_below_dock, "rows_below_dock", 0, 3)
 
@@ -346,8 +358,8 @@ internal data class Config(
                 inputSources = strList(R.array.input_sources, "input_sources"),
                 inputUriScheme = str(R.string.input_uri_scheme, "input_uri_scheme"),
                 columns = columns,
-                animations = !safeMode && choices.getBoolean("animations", if (lowTier) false else bool(R.bool.animations, "animations")),
-                advancedEffects = !safeMode && choices.getBoolean("advanced_effects", if (lowTier) false else bool(R.bool.advanced_effects, "advanced_effects")),
+                animations = !safeMode && choices.getBoolean(KEY_ANIMATIONS, if (lowTier) false else bool(R.bool.animations, KEY_ANIMATIONS)),
+                advancedEffects = !safeMode && choices.getBoolean(KEY_ADVANCED_EFFECTS, if (lowTier) false else bool(R.bool.advanced_effects, KEY_ADVANCED_EFFECTS)),
                 rowsBelowDock = rowsBelowDock,
                 lunarDate = bool(R.bool.lunar_date, "lunar_date"),
                 lunarUtcOffset = json?.intIn("lunar_utc_offset", -1, -1, 14) ?: -1,

@@ -32,6 +32,7 @@ import com.gathin.tvhome.home.HomeTileLoader
 import com.gathin.tvhome.home.ReorderController
 import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.icons.TileMenuController
+import com.gathin.tvhome.library.AppCatalog
 import com.gathin.tvhome.library.AppLibraryDialog
 import com.gathin.tvhome.motion.FocusHighlight
 import com.gathin.tvhome.motion.Motion
@@ -481,6 +482,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         tileLoader.onTrimMemory(); adapter.clear()
         grid.adapter = null; grid.recycledViewPool.clear()
         AppCustomizationManager.getInstance(this).clearImageCache()
+        AppCatalog.clearAll()
         backdropController.clearHeroArtCache(); dockDecoration?.releaseGpuCaches(); glass.releaseCache()
         wallpaperPlayer.releaseForMemoryPressure()
     }

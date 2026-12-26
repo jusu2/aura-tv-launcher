@@ -1,7 +1,7 @@
 package com.gathin.tvhome.home
 
 import com.gathin.tvhome.DockSlots
-import com.gathin.tvhome.LaunchActions
+import com.gathin.tvhome.platform.AppLaunchRouter
 import com.gathin.tvhome.platform.VpnBadge
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -26,7 +26,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import com.gathin.tvhome.core.AppExecutors
@@ -44,8 +43,8 @@ import com.gathin.tvhome.R
 import com.gathin.tvhome.SculptedClock
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.glass.OpticalGlass
-import com.gathin.tvhome.library.AppPinLock
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
 import com.gathin.tvhome.platform.NetworkStatus
@@ -152,9 +151,11 @@ internal class TopBarController(
         fun openLibraryFromVpnPill()
     }
 
-    private data class ResolvedTopApp(val pkg: String, val launch: Intent, val logo: Drawable, val label: CharSequence)
+    private data class ResolvedTopApp(val pkg: String, val logo: Drawable, val label: CharSequence)
 
     private val lunar = cfg.lunarDate
+    private val animations = cfg.animations
+    private val reducedMotion = cfg.reducedMotion
     private val lunarOffset = Lunar.offsetFor(cfg.lunarUtcOffset, Locale.getDefault())
     private val greetingName = cfg.greetingName
     private val vpnApp = cfg.vpnApp
@@ -208,13 +209,10 @@ internal class TopBarController(
         AppExecutors.io().execute {
             val pm = app.packageManager
             val resolved = packages.mapNotNull { pkg ->
-                val base = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return@mapNotNull null
-                val launch = LaunchActions.select(pkg, launchActions, base) { targetPkg, action ->
-                    Intent(action).setPackage(targetPkg).takeIf { pm.resolveActivity(it, 0) != null }
-                } ?: base
+                AppLaunchRouter.resolvePackageIntent(app, pkg, launchActions = launchActions) ?: return@mapNotNull null
                 runCatching {
                     val info = pm.getApplicationInfo(pkg, 0)
-                    ResolvedTopApp(pkg, launch, info.loadIcon(pm), info.loadLabel(pm))
+                    ResolvedTopApp(pkg, info.loadIcon(pm), info.loadLabel(pm))
                 }.getOrNull()
             }
             if (resolved.isEmpty()) return@execute
@@ -228,9 +226,15 @@ internal class TopBarController(
                         compoundDrawableTintList = null
                         contentDescription = item.label
                         setOnClickListener {
-                            AppPinLock.guardLaunch(activity, item.pkg, item.label.toString()) {
-                                host.open(Intent(item.launch))
-                            }
+                            AppLaunchRouter.openPackage(
+                                context = activity,
+                                pkg = item.pkg,
+                                label = item.label.toString(),
+                                anchor = this,
+                                launchActions = launchActions,
+                                animations = animations,
+                                reducedMotion = reducedMotion
+                            )
                         }
                         setOnKeyListener(pillKeys)
                     }
@@ -435,7 +439,7 @@ internal class ReorderController(
         if (reordering) { endReorder(); return }
         if (!beginReorder()) return
         host.focusTile(host.lastFocused().coerceIn(0, adapter.movableCount() - 1))
-        Toast.makeText(activity, R.string.reorder_hint, Toast.LENGTH_LONG).show()
+        GlassHud.show(activity, R.string.reorder_hint, long = true)
     }
 
     fun beginReorder(): Boolean {
@@ -456,7 +460,7 @@ internal class ReorderController(
         if (reordering) endReorder()
         if (!beginReorder()) return
         dockEditing = true; dockEditSlot = -1; host.focusTile(0)
-        Toast.makeText(activity, R.string.dock_edit_hint, Toast.LENGTH_LONG).show()
+        GlassHud.show(activity, R.string.dock_edit_hint, long = true)
     }
 
     fun startDockEditFor(key: String, inDock: Boolean) {
@@ -468,11 +472,11 @@ internal class ReorderController(
             pos < 0 -> endReorder()
             inDock -> {
                 dockEditSlot = pos; host.dimOthers(); host.focusTile(minOf(columns, n - 1))
-                Toast.makeText(activity, R.string.dock_edit_pick_app, Toast.LENGTH_LONG).show()
+                GlassHud.show(activity, R.string.dock_edit_pick_app, long = true)
             }
             else -> {
                 dockEditAppKey = key; host.focusTile(0)
-                Toast.makeText(activity, R.string.dock_edit_pick_place, Toast.LENGTH_LONG).show()
+                GlassHud.show(activity, R.string.dock_edit_pick_place, long = true)
             }
         }
     }
@@ -499,7 +503,7 @@ internal class ReorderController(
             val file = Order.file(activity.applicationContext)
             AppExecutors.diskWrite().execute {
                 if (!Order.save(file, order)) activity.postIfAlive {
-                    Toast.makeText(activity, R.string.reorder_not_saved, Toast.LENGTH_SHORT).show()
+                    GlassHud.show(activity, R.string.reorder_not_saved)
                 }
             }
         }
@@ -529,7 +533,7 @@ internal class ReorderController(
                     }
                     dockEditSlot < 0 -> if (pos < minOf(columns, n)) {
                         dockEditSlot = pos; host.dimOthers(); host.focusTile(minOf(columns, n - 1))
-                        Toast.makeText(activity, R.string.dock_edit_pick_app, Toast.LENGTH_LONG).show()
+                        GlassHud.show(activity, R.string.dock_edit_pick_app, long = true)
                     }
                     pos < n -> swapIntoDock(dockEditSlot, pos)
                 }

@@ -338,7 +338,7 @@ class SettingsDrawerNavigatorTest {
 class SettingsLiveBridgeTest {
     @After fun tearDown() {
         SettingsLiveBridge.register(null)
-        SettingsLiveBridge.setOverlayOpen(false)
+        repeat(10) { SettingsLiveBridge.releaseOverlay() }
     }
 
     @Test fun notifiesRegisteredListenerAndStopsAfterUnregister() {
@@ -376,10 +376,12 @@ class SettingsLiveBridgeTest {
             override fun onOverlayStateChanged(open: Boolean) { events.add(open) }
         })
         assertFalse(SettingsLiveBridge.isOverlayOpen())
-        SettingsLiveBridge.setOverlayOpen(true)
-        SettingsLiveBridge.setOverlayOpen(true) // duplicate state should not re-emit
+        SettingsLiveBridge.acquireOverlay()
+        SettingsLiveBridge.acquireOverlay() // nested acquire should not re-emit open
         assertTrue(SettingsLiveBridge.isOverlayOpen())
-        SettingsLiveBridge.setOverlayOpen(false)
+        SettingsLiveBridge.releaseOverlay()
+        assertTrue(SettingsLiveBridge.isOverlayOpen())
+        SettingsLiveBridge.releaseOverlay()
         assertFalse(SettingsLiveBridge.isOverlayOpen())
         assertEquals(listOf(true, false), events)
     }

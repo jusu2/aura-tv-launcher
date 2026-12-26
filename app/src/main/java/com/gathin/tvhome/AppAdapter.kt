@@ -8,6 +8,7 @@ import com.gathin.tvhome.library.LibraryApps
 import com.gathin.tvhome.motion.LaunchMotion
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.TileMotion
+import com.gathin.tvhome.platform.AppLaunchRouter
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -31,12 +32,10 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.icons.TileArtworkEngine
-import com.gathin.tvhome.library.AppPinLock
 
 /**
  * App tiles adapter: pinned dock (favourites + optional empty slots), approved module cards,
@@ -610,31 +609,24 @@ open class AppAdapter internal constructor(
     }
 
     private fun launch(e: Entry, anchor: View?) {
-        if (SystemClock.uptimeMillis() - lastModalDismissTime < 450) return
+        if (isInModalCooldown()) return
         if (e.kind == Entry.HOME_SETTINGS) {
-            ctx.startActivity(Intent(ctx, HomeSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return
+            AppLaunchRouter.openIntent(ctx, Intent(ctx, HomeSettingsActivity::class.java))
+            return
         }
-        var i = Intent(Intent.ACTION_MAIN).setComponent(e.component)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        if (e.pkg in leanbackPackages) i.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-        launchActions[e.pkg]?.let { action ->
-            val byAction = Intent(action).setPackage(e.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (ctx.packageManager.resolveActivity(byAction, 0) != null) i = byAction
-        }
-        val doStart = {
-            try {
-                ctx.startActivity(i, LaunchMotion.options(anchor, ctx, animations, reducedMotion))
-                if (cinematic) LastOpened.record(ctx, e.pkg)
-            } catch (_: Exception) {
-                Toast.makeText(ctx, ctx.getString(R.string.cant_open, e.label), Toast.LENGTH_SHORT).show()
-            }
-        }
-        val act = ctx as? android.app.Activity
-        if (act != null && (e.kind == Entry.APP || e.kind == Entry.CARD)) {
-            AppPinLock.guardLaunch(act, e.pkg, e.label, doStart)
-        } else {
-            doStart()
-        }
+        AppLaunchRouter.openPackage(
+            context = ctx,
+            pkg = e.pkg,
+            label = e.label,
+            explicitComponent = e.component,
+            isLeanback = e.pkg in leanbackPackages,
+            anchor = anchor,
+            launchActions = launchActions,
+            animations = animations,
+            reducedMotion = reducedMotion,
+            recordLastOpened = cinematic,
+            enforcePinLock = e.kind == Entry.APP || e.kind == Entry.CARD
+        )
     }
 
     override fun getItemCount(): Int = items.size + if (showLibrary) 1 else 0
@@ -785,9 +777,11 @@ open class AppAdapter internal constructor(
         const val MIN_HEIGHT_FIT = 0.85f
         private const val ICON_SHARE = 0.62f
         private val ARTWORK_CHANGED = Any()
+        private const val MODAL_COOLDOWN_MS = 450L
         private var lastModalDismissTime = 0L
 
         fun recordModalDismiss() { lastModalDismissTime = SystemClock.uptimeMillis() }
+        fun isInModalCooldown(): Boolean = SystemClock.uptimeMillis() - lastModalDismissTime < MODAL_COOLDOWN_MS
 
         fun designTileWidthDp(columns: Int): Float = when {
             columns <= 3 -> 280f; columns == 4 -> 230f; columns == 5 -> 185f; else -> 152f

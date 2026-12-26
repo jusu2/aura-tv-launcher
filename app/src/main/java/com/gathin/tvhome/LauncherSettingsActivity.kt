@@ -1,20 +1,20 @@
 package com.gathin.tvhome
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.postIfAlive
 import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.motion.FocusMotion
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.platform.AppLaunchRouter
 import com.gathin.tvhome.settings.AppearanceMotionPages
 import com.gathin.tvhome.settings.SettingsDrawerNavigator
 import com.gathin.tvhome.settings.SettingsPageHost
@@ -52,6 +52,7 @@ class LauncherSettingsActivity : Activity() {
     private lateinit var wallpaperPage: WallpaperSettingsPage
     private lateinit var systemPage: SystemSettingsPage
     private var closing = false
+    private var overlayAcquired = false
 
     private val backdropObserver = Runnable { postIfAlive { wallpaperPage.refreshPreview() } }
 
@@ -212,15 +213,29 @@ class LauncherSettingsActivity : Activity() {
 
     private fun hasOnTvChoices(): Boolean = AppearanceMotionPages.CHOICE_KEYS.any(choices::contains)
 
+    private fun acquireDrawerDepth() {
+        if (!overlayAcquired) {
+            overlayAcquired = true
+            SettingsLiveBridge.acquireOverlay()
+        }
+    }
+
+    private fun releaseDrawerDepth() {
+        if (overlayAcquired) {
+            overlayAcquired = false
+            SettingsLiveBridge.releaseOverlay()
+        }
+    }
+
     override fun onStart() {
         super.onStart()
-        SettingsLiveBridge.setOverlayOpen(true)
+        acquireDrawerDepth()
         GlassSurface.setBackdropObserver(backdropObserver)
     }
 
     override fun onResume() {
         super.onResume()
-        SettingsLiveBridge.setOverlayOpen(true)
+        acquireDrawerDepth()
         systemPage.refreshHomeStatus(summarySystem)
         wallpaperPage.refreshPreview()
     }
@@ -228,7 +243,7 @@ class LauncherSettingsActivity : Activity() {
     override fun onStop() {
         GlassSurface.setBackdropObserver(null)
         wallpaperPage.clearPreview()
-        SettingsLiveBridge.setOverlayOpen(false)
+        releaseDrawerDepth()
         super.onStop()
     }
 
@@ -240,7 +255,7 @@ class LauncherSettingsActivity : Activity() {
     private fun closeDrawerSmoothly() {
         if (closing) return
         closing = true
-        SettingsLiveBridge.setOverlayOpen(false)
+        releaseDrawerDepth()
         Motion.dismissDrawer(drawerScrim, drawerPanel, appearanceMotion.animations, reducedMotion, rtlMenuBar) {
             finish()
             @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -256,7 +271,7 @@ class LauncherSettingsActivity : Activity() {
     override fun onDestroy() {
         GlassSurface.setBackdropObserver(null)
         if (::wallpaperPage.isInitialized) wallpaperPage.close()
-        SettingsLiveBridge.setOverlayOpen(false)
+        releaseDrawerDepth()
         if (::drawerPanel.isInitialized) GlassSurface.detach(drawerPanel)
         if (::navigator.isInitialized) navigator.clear()
         ioLane.shutdownNow()
@@ -264,14 +279,11 @@ class LauncherSettingsActivity : Activity() {
     }
 
     private fun openIntent(intent: Intent) {
-        try { startActivity(intent) }
-        catch (_: ActivityNotFoundException) { toast(R.string.not_available, long = true) }
-        catch (_: SecurityException) { toast(R.string.not_available, long = true) }
+        AppLaunchRouter.openIntent(this, intent, longError = true)
     }
 
-    private fun toast(resId: Int, long: Boolean = false) = toast(getString(resId), long)
-    private fun toast(msg: String, long: Boolean = false) =
-        Toast.makeText(this, msg, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    private fun toast(resId: Int, long: Boolean = false) = GlassHud.show(this, resId, long)
+    private fun toast(msg: String, long: Boolean = false) = GlassHud.show(this, msg, long)
 
     companion object {
         const val EXTRA_REORDER = "com.gathin.tvhome.extra.REORDER_FROM_SETTINGS"

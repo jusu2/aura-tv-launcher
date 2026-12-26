@@ -1,11 +1,15 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.glass.GlassPopupMenu
 import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.library.AppPinLock
 import com.gathin.tvhome.motion.FocusMotion
+import com.gathin.tvhome.platform.AppLaunchRouter
 import com.gathin.tvhome.wallpaper.WallpaperCaptions
 import android.app.Activity
 import android.app.role.RoleManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.ContentProvider
@@ -24,10 +28,7 @@ import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
@@ -61,19 +62,18 @@ class QuickSettingsActivity : Activity() {
     override fun onPause() { super.onPause(); finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
 
     private fun addRow(rows: LinearLayout, icon: Int, title: Int, status: Int, target: Intent) {
-        val row = layoutInflater.inflate(R.layout.item_input, rows, false).apply {
-            findViewById<ImageView>(R.id.icon).setImageResource(icon)
-            findViewById<TextView>(R.id.title).setText(title)
-            findViewById<View>(R.id.dot).visibility = View.GONE
-            findViewById<TextView>(R.id.status).apply { if (status != 0) setText(status) else visibility = View.GONE }
-            setOnClickListener {
-                try { startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (_: ActivityNotFoundException) { Toast.makeText(this@QuickSettingsActivity, R.string.not_available, Toast.LENGTH_SHORT).show() }
-                catch (_: SecurityException) { Toast.makeText(this@QuickSettingsActivity, R.string.not_available, Toast.LENGTH_SHORT).show() }
-                finish()
-            }
+        val reduced = Config.cached(this)?.reducedMotion ?: false
+        GlassPopupMenu.addRow(
+            activity = this,
+            rows = rows,
+            iconRes = icon,
+            title = getString(title),
+            statusText = if (status != 0) getString(status) else null,
+            reducedMotion = reduced
+        ) {
+            AppLaunchRouter.openIntent(this@QuickSettingsActivity, target)
+            finish()
         }
-        rows.addView(row)
     }
 }
 
@@ -179,7 +179,7 @@ class HomeSettingsActivity : Activity() {
         try { startActivityForResult(DefaultHome.selectionIntent(this), 1) }
         catch (_: Exception) {
             try { startActivityForResult(Intent(Settings.ACTION_HOME_SETTINGS), 1) }
-            catch (_: Exception) { Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show(); finish() }
+            catch (_: Exception) { GlassHud.show(applicationContext, R.string.not_available, long = true); finish() }
         }
     }
 
@@ -223,17 +223,28 @@ object LauncherLocale {
     }
 }
 
-/** Handles market://launch?id=<package> deep links from Android TV Remote. */
+/** Handles market://launch?id=<package> deep links from Android TV Remote via unified [AppLaunchRouter]. */
 class AppLaunchActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        try {
-            intent?.data?.getQueryParameter("id")?.let { pkg ->
-                val launch = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
-                launch?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }
-        } catch (_: Exception) {
-        } finally { finish() }
+        val pkg = intent?.data?.getQueryParameter("id")?.trim().orEmpty()
+        if (pkg.isEmpty()) { finish(); return }
+        val cfg = Config.cached(this)
+        val needsPin = AppPinLock.hasPin(this) && AppCustomizationManager.getInstance(this).isLocked(pkg)
+        if (!needsPin) {
+            AppLaunchRouter.openPackage(
+                context = this, pkg = pkg, launchActions = cfg?.launchActions,
+                animations = cfg?.animations ?: true, reducedMotion = cfg?.reducedMotion ?: false,
+                enforcePinLock = false
+            )
+            finish()
+            return
+        }
+        AppLaunchRouter.openPackage(
+            context = this, pkg = pkg, launchActions = cfg?.launchActions,
+            animations = cfg?.animations ?: true, reducedMotion = cfg?.reducedMotion ?: false,
+            enforcePinLock = true, onBeforeLaunch = { finish() }, onPinCancelled = { finish() }
+        )
     }
 }
 

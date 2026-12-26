@@ -4,10 +4,10 @@ import com.gathin.tvhome.wallpaper.MediaLimits
 import com.gathin.tvhome.wallpaper.MediaUrl
 import com.gathin.tvhome.wallpaper.LocalVideoWallpaperManager
 import android.content.Context
-import android.util.AtomicFile
 import android.util.Log
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.AtomicFiles
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -222,19 +222,13 @@ internal class LanTransferServer(
             return
         }
         val target = File(dir, Config.FILE_NAME)
-        val af = AtomicFile(target)
-        var fos: FileOutputStream? = null
-        try {
-            fos = af.startWrite()
-            fos.write(bytes)
-            af.finishWrite(fos)
+        if (AtomicFiles.writeBytes(target, bytes)) {
             Config.invalidateCache()
             writeResponse(output, 200, "application/json; charset=utf-8", """{"ok":true}""")
             listener.onConfigUploaded(target)
-        } catch (e: Exception) {
-            fos?.let(af::failWrite)
-            listener.onStatusError(e.message ?: "Config save failed")
-            writeResponse(output, 500, "text/plain; charset=utf-8", "Save failed: ${e.message}")
+        } else {
+            listener.onStatusError("Config save failed")
+            writeResponse(output, 500, "text/plain; charset=utf-8", "Save failed")
         }
     }
 

@@ -15,6 +15,7 @@ import com.gathin.tvhome.core.MemoryCleaner
 import com.gathin.tvhome.core.postIfAlive
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.library.AppCatalog
 import com.gathin.tvhome.library.AppPinLock
 
 /**
@@ -150,13 +151,10 @@ internal class SystemSettingsPage(
     private fun openStartAppPickerAsync() {
         val app = host.activity.applicationContext
         host.ioLane.executeLatest {
-            val pm = app.packageManager
-            val tv = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-            val seen = HashSet<String>()
-            val apps = pm.queryIntentActivities(tv, 0).mapNotNull { r ->
-                val pkg = r.activityInfo?.packageName ?: return@mapNotNull null
-                if (pkg == app.packageName || !seen.add(pkg)) null else r.loadLabel(pm).toString() to pkg
-            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
+            val apps = AppCatalog.query(app).entries
+                .filter { it.isTv }
+                .map { AppCatalog.displayLabel(app, it.pkg) to it.pkg }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
             host.activity.postIfAlive { showOpenOnStartPicker(apps) }
         }
     }
@@ -178,8 +176,7 @@ internal class SystemSettingsPage(
     private fun openOnStartLabel(): String {
         val pkg = host.choices.getString(OpenOnStart.KEY, "").orEmpty()
         if (pkg.isEmpty()) return host.activity.getString(R.string.off)
-        val pm = host.activity.packageManager
-        return runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        return AppCatalog.displayLabel(host.activity, pkg)
     }
 
     private fun openHiddenAppsDialogAsync() {
@@ -192,10 +189,9 @@ internal class SystemSettingsPage(
                 return@executeLatest
             }
             val pkgs = ArrayList(hidden)
-            val pm = app.packageManager
             val labels = Array(pkgs.size) { i ->
                 val p = pkgs[i]
-                runCatching { "${pm.getApplicationLabel(pm.getApplicationInfo(p, 0))} ($p)" }.getOrDefault(p)
+                "${AppCatalog.displayLabel(app, p)} ($p)"
             }
             host.activity.postIfAlive {
                 GlassDialogBuilder(host.activity)

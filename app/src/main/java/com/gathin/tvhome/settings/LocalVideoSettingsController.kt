@@ -1,18 +1,17 @@
 package com.gathin.tvhome.settings
 
 import com.gathin.tvhome.LatestTaskExecutor
-import com.gathin.tvhome.LauncherSettingsActivity
 import android.app.Activity
 import android.content.ComponentName
 import android.content.SharedPreferences
 import android.widget.TextView
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.postIfAlive
 import java.io.File
 
 import com.gathin.tvhome.R
 import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.wallpaper.LocalVideoWallpaperManager
 import com.gathin.tvhome.wallpaper.PluginWallpaperManager
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
@@ -51,7 +50,7 @@ internal class LocalVideoSettingsController(
 
     fun openManager() {
         if (downloadActive) {
-            Toast.makeText(activity, R.string.local_video_busy, Toast.LENGTH_SHORT).show(); return
+            GlassHud.show(activity, R.string.local_video_busy); return
         }
         val app = activity.applicationContext
         ioLane.executeLatest {
@@ -130,7 +129,7 @@ internal class LocalVideoSettingsController(
                             AppExecutors.io().execute {
                                 val cleared = LocalVideoWallpaperManager.clearManagedCache(app)
                                 activity.postIfAlive {
-                                    Toast.makeText(activity, activity.getString(R.string.local_video_cleared, cleared), Toast.LENGTH_SHORT).show()
+                                    GlassHud.show(activity, activity.getString(R.string.local_video_cleared, cleared))
                                     refreshSummary()
                                 }
                             }
@@ -139,7 +138,7 @@ internal class LocalVideoSettingsController(
                             AppExecutors.io().execute {
                                 if (LocalVideoWallpaperManager.deleteManagedVideo(app, target)) {
                                     activity.postIfAlive {
-                                        Toast.makeText(activity, activity.getString(R.string.local_video_deleted, title), Toast.LENGTH_SHORT).show()
+                                        GlassHud.show(activity, activity.getString(R.string.local_video_deleted, title))
                                         refreshSummary()
                                     }
                                 }
@@ -167,8 +166,8 @@ internal class LocalVideoSettingsController(
                 if (activity.isFinishing || activity.isDestroyed) return
                 when {
                     downloadedCount > 0 || skippedCount > 0 ->
-                        Toast.makeText(activity, activity.getString(R.string.local_video_pack_done, downloadedCount, skippedCount), Toast.LENGTH_LONG).show()
-                    errorMessage != null -> Toast.makeText(activity, errorMessage, Toast.LENGTH_LONG).show()
+                        GlassHud.show(activity, activity.getString(R.string.local_video_pack_done, downloadedCount, skippedCount), long = true)
+                    errorMessage != null -> GlassHud.show(activity, errorMessage, long = true)
                 }
                 refreshSummary()
             }
@@ -189,7 +188,7 @@ internal class LocalVideoSettingsController(
     private fun beginDownload(initialStatus: String, toastLabel: String) {
         downloadActive = true; downloadStatus = initialStatus
         refreshSummary()
-        Toast.makeText(activity, activity.getString(R.string.local_video_download_started, toastLabel), Toast.LENGTH_SHORT).show()
+        GlassHud.show(activity, activity.getString(R.string.local_video_download_started, toastLabel))
     }
 
     private fun createCallback() = object : LocalVideoWallpaperManager.DownloadCallback {
@@ -199,16 +198,16 @@ internal class LocalVideoSettingsController(
             summaryView?.text = downloadStatus
         }
         override fun onSuccess(file: File, itemTitle: String) {
-            finishDownload(activity.getString(R.string.local_video_download_done, itemTitle), Toast.LENGTH_SHORT)
+            finishDownload(activity.getString(R.string.local_video_download_done, itemTitle), long = false)
             if (!activity.isFinishing && !activity.isDestroyed) activateLocalSourceNow(file.name)
         }
-        override fun onError(message: String) = finishDownload(message, Toast.LENGTH_LONG)
+        override fun onError(message: String) = finishDownload(message, long = true)
     }
 
-    private fun finishDownload(message: String, length: Int) {
+    private fun finishDownload(message: String, long: Boolean) {
         downloadActive = false; downloadStatus = null
         if (activity.isFinishing || activity.isDestroyed) return
-        Toast.makeText(activity, message, length).show()
+        GlassHud.show(activity, message, long)
         refreshSummary()
     }
 }

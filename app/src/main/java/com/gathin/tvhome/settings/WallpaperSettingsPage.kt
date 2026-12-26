@@ -250,7 +250,7 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
         val input = EditText(host.activity).apply {
             setSingleLine(true)
             setHint(R.string.wallpaper_custom_url_hint)
-            setText(host.choices.getString("custom_wallpaper_feed_url", ""))
+            setText(host.choices.getString(Config.KEY_CUSTOM_WALLPAPER_FEED_URL, ""))
         }
         GlassDialogBuilder(host.activity)
             .setTitle(R.string.wallpaper_custom_url)
@@ -270,7 +270,7 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
             if (request != wallpaperPickGeneration) return@postIfAlive
             host.choices.edit()
                 .putString(UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE, UniversalWallpaperEngine.SOURCE_CUSTOM_URL)
-                .putString("custom_wallpaper_feed_url", url)
+                .putString(Config.KEY_CUSTOM_WALLPAPER_FEED_URL, url)
                 .remove(Config.WALLPAPER_CHOICE_KEY).apply()
             host.notifyChanged(true); host.toast(toastMsg); host.refreshAll(true)
         }

@@ -6,13 +6,13 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Environment
 import android.provider.Settings
-import android.widget.Toast
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
 import com.gathin.tvhome.RustCore
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.library.AppCatalog
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -107,11 +107,9 @@ object MemoryCleaner {
     }
 
     fun runInteractive(activity: Activity, onDone: ((CleanResult) -> Unit)? = null) {
-        val runningToast = Toast.makeText(activity, R.string.memory_boost_running, Toast.LENGTH_SHORT)
-        runningToast.show()
+        GlassHud.show(activity, R.string.memory_boost_running)
         cleanAsync(activity) { res ->
             if (activity.isFinishing || activity.isDestroyed) return@cleanAsync
-            runningToast.cancel()
             val msg = if (res.displayFreedMb >= 4L) {
                 activity.getString(
                     R.string.memory_boost_freed_fmt,
@@ -126,7 +124,7 @@ object MemoryCleaner {
                     res.after.totalMb
                 )
             }
-            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+            GlassHud.show(activity, msg, long = true)
             onDone?.invoke(res)
         }
     }
@@ -152,15 +150,6 @@ object MemoryCleaner {
         }
     }
 
-    private fun collectInstalledLaunchables(app: Context): Set<String> {
-        val pm = app.packageManager
-        val out = HashSet<String>()
-        for (cat in arrayOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
-            runCatching {
-                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(cat), 0)
-                    .mapNotNullTo(out) { it.activityInfo?.packageName }
-            }
-        }
-        return out
-    }
+    private fun collectInstalledLaunchables(app: Context): Set<String> =
+        AppCatalog.query(app).entries.mapTo(HashSet()) { it.pkg }
 }

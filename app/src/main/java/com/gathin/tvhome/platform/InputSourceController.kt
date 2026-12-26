@@ -20,8 +20,8 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.LinearLayout
 import android.widget.PopupWindow
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.glass.GlassHud
 import java.util.Locale
 
 import com.gathin.tvhome.Config
@@ -194,7 +194,7 @@ internal class InputSourceController(
             }
             activity.startService(i)
         } catch (_: Exception) {
-            Toast.makeText(activity, R.string.not_available, Toast.LENGTH_SHORT).show()
+            GlassHud.show(activity, R.string.not_available)
         }
     }
 
@@ -210,7 +210,7 @@ internal class InputSourceController(
         else Intent(Intent.ACTION_VIEW, uri.buildUpon().scheme(inputUriScheme).build())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (liveTvPkg.isNotEmpty() && tryStart(Intent(view).setPackage(liveTvPkg))) return
         if (tryStart(view)) return
-        if (inputAction.isEmpty()) Toast.makeText(activity, R.string.not_available, Toast.LENGTH_SHORT).show()
+        if (inputAction.isEmpty()) GlassHud.show(activity, R.string.not_available)
         else host.open(Intent(inputAction).setDataAndType(uri, "vnd.android.cursor.item/channel"))
     }
 
@@ -232,7 +232,7 @@ internal class InputSourceController(
             for (s in coocaa) {
                 val icon = when (s.name) { "HDMI" -> R.drawable.ic_input; "VOD" -> R.drawable.ic_livetv; else -> R.drawable.ic_av }
                 host.addInputRow(rows, popup, icon, s.label, -1) {
-                    if (!CoocaaSources.open(activity, s)) Toast.makeText(activity, R.string.not_available, Toast.LENGTH_SHORT).show()
+                    if (!CoocaaSources.open(activity, s)) GlassHud.show(activity, R.string.not_available)
                 }
             }
         }
@@ -243,7 +243,7 @@ internal class InputSourceController(
             if (rows.childCount > 0) host.addSeparator(rows)
             host.addInputRow(rows, popup, R.drawable.ic_livetv, activity.getString(R.string.live_tv), -1) { host.open(live) }
         }
-        if (rows.childCount == 0) { Toast.makeText(activity, R.string.no_inputs, Toast.LENGTH_SHORT).show(); return }
+        if (rows.childCount == 0) { GlassHud.show(activity, R.string.no_inputs); return }
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         popup.width = maxOf(width, minOf(panel.measuredWidth, (360 * density).toInt()))
         val align = if (activity.resources.getBoolean(R.bool.rtl_menu_bar) != topMenu) Gravity.END else Gravity.START

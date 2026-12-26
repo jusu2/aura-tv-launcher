@@ -16,6 +16,7 @@ import com.gathin.tvhome.glass.DockDecoration
 import com.gathin.tvhome.glass.GlassView
 import com.gathin.tvhome.motion.FocusHighlight
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionFeedback
 import kotlin.math.abs
 
 /**
@@ -303,7 +304,7 @@ internal class HomeGridNavigator(
             minOf(position + ui.columns, count - 1)
         }
         focusTile(target)
-        grid.playSoundEffect(if (keyCode == KeyEvent.KEYCODE_DPAD_UP) SoundEffectConstants.NAVIGATION_UP else SoundEffectConstants.NAVIGATION_DOWN)
+        MotionFeedback.play(grid, if (keyCode == KeyEvent.KEYCODE_DPAD_UP) SoundEffectConstants.NAVIGATION_UP else SoundEffectConstants.NAVIGATION_DOWN)
         return true
     }
 

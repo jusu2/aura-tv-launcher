@@ -21,6 +21,8 @@ import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.OpenOnStart
 import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.library.AppCatalog
+import com.gathin.tvhome.platform.AppLaunchRouter
 import com.gathin.tvhome.platform.NetworkStatus
 import com.gathin.tvhome.settings.SettingsDiff
 
@@ -92,6 +94,7 @@ internal class HomeSystemMonitors(
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_PACKAGE_REMOVED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            AppCatalog.invalidate()
             host.onPackagesChanged()
         }
     }
@@ -221,8 +224,8 @@ internal class HomeSystemMonitors(
         val cfg = host.cfg()
         // Fast 0-disk-I/O live visual preview from RAM-cached SharedPreferences (eliminates 30-50ms slider stalls).
         val prefs = activity.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
-        val dockOp = if (prefs.contains("dock_opacity")) prefs.getInt("dock_opacity", cfg.dockOpacity) else null
-        val radiusDp = if (prefs.contains("card_corner_radius")) Config.cardCornerRadiusDp(prefs.getInt("card_corner_radius", cfg.cardCornerRadius)) else null
+        val dockOp = if (prefs.contains(Config.DOCK_OPACITY_KEY)) prefs.getInt(Config.DOCK_OPACITY_KEY, cfg.dockOpacity) else null
+        val radiusDp = if (prefs.contains(Config.KEY_CARD_RADIUS)) Config.cardCornerRadiusDp(prefs.getInt(Config.KEY_CARD_RADIUS, cfg.cardCornerRadius)) else null
         val iconStyle = if (prefs.contains(Config.KEY_ICON_STYLE)) prefs.getInt(Config.KEY_ICON_STYLE, cfg.iconStyle) else null
         host.applyLivePrefsPreview(dockOp, radiusDp, iconStyle)
 
@@ -251,9 +254,20 @@ internal class HomeSystemMonitors(
         val target = if (cfg.bootToLiveTv) cfg.liveTvPackage else app
         if (!OpenOnStart.due(boot, prefs.getInt(OpenOnStart.BOOT_KEY, -1), target, activity.packageName)) return false
         prefs.edit().putInt(OpenOnStart.BOOT_KEY, boot).apply()
-        val launch = (if (cfg.bootToLiveTv) host.liveTvIntent() else OpenOnStart.intent(activity.packageManager, app)) ?: return false
-        host.openExternal(launch)
-        return true
+        if (cfg.bootToLiveTv) {
+            val launch = host.liveTvIntent() ?: return false
+            host.openExternal(launch)
+            return true
+        }
+        return AppLaunchRouter.openPackage(
+            context = activity,
+            pkg = app,
+            launchActions = cfg.launchActions,
+            animations = cfg.animations,
+            reducedMotion = cfg.reducedMotion,
+            recordLastOpened = true,
+            enforcePinLock = false
+        )
     }
 
     companion object {

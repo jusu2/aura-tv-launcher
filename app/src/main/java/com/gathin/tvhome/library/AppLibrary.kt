@@ -1,42 +1,37 @@
 package com.gathin.tvhome.library
 
-import com.gathin.tvhome.LatestTaskExecutor
-import com.gathin.tvhome.cards.Cards
+import com.gathin.tvhome.AppAdapter
 import com.gathin.tvhome.ArtworkBudget
+import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.R
+import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.SystemSettings
+import com.gathin.tvhome.core.AtomicFiles
 import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.glass.GlassOverlays
+import com.gathin.tvhome.glass.GlassPopupMenu
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.glass.GlassView
 import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.motion.FocusHighlight
 import com.gathin.tvhome.motion.FocusMotion
-import com.gathin.tvhome.motion.LaunchMotion
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.platform.AppLaunchRouter
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.text.TextUtils
-import android.util.AtomicFile
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -44,17 +39,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.charset.StandardCharsets
 import java.text.Collator
 import java.util.TreeSet
-import java.util.concurrent.ConcurrentHashMap
 import java.util.function.IntPredicate
 import java.util.function.Predicate
 
@@ -74,13 +64,13 @@ object LibraryApps {
     private const val RECENT_MS = 7L * 24 * 60 * 60 * 1000
     private const val MAX_BYTES = MAX_ADDED * 256
 
-    private fun store(context: Context, removed: Boolean) =
-        AtomicFile(File(context.filesDir, if (removed) "library_home_removed.txt" else "library_apps.txt"))
+    private fun storeFile(context: Context, removed: Boolean) =
+        File(context.filesDir, if (removed) "library_home_removed.txt" else "library_apps.txt")
 
-    fun load(context: Context): Set<String> = read(store(context, false))
-    fun loadRemoved(context: Context): Set<String> = read(store(context, true))
+    fun load(context: Context): Set<String> = read(storeFile(context, false))
+    fun loadRemoved(context: Context): Set<String> = read(storeFile(context, true))
 
-    private fun read(file: AtomicFile): Set<String> = try {
+    private fun read(file: File): Set<String> = try {
         readStrict(file)
     } catch (e: Exception) {
         Log.w("TvHome.Library", "Could not read shortcuts", e)
@@ -88,50 +78,34 @@ object LibraryApps {
     }
 
     @Throws(IOException::class)
-    private fun readStrict(file: AtomicFile): Set<String> {
-        if (!file.baseFile.exists() && !File("${file.baseFile}.bak").exists()) return emptySet()
-        file.openRead().use { input ->
-            val bytes = ByteArrayOutputStream()
-            val buf = ByteArray(1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n == -1) break
-                if (bytes.size() + n > MAX_BYTES) throw IOException("Shortcut file too large")
-                bytes.write(buf, 0, n)
-            }
-            return decode(String(bytes.toByteArray(), StandardCharsets.UTF_8))
-        }
+    private fun readStrict(file: File): Set<String> {
+        val raw = AtomicFiles.readText(file, MAX_BYTES) ?: return emptySet()
+        return decode(raw)
     }
 
     fun save(context: Context, pkg: String, onHome: Boolean): Boolean {
         val additions: Set<String>
         val removed: Set<String>
         try {
-            additions = readStrict(store(context, false))
-            removed = readStrict(store(context, true))
+            additions = readStrict(storeFile(context, false))
+            removed = readStrict(storeFile(context, true))
         } catch (e: Exception) {
             Log.w("TvHome.Library", "Keeping unreadable shortcut choices unchanged", e)
             return false
         }
         if (onHome) {
-            if (!write(store(context, false), additions, pkg, true)) return false
-            return pkg !in removed || write(store(context, true), removed, pkg, false)
+            if (!write(storeFile(context, false), additions, pkg, true)) return false
+            return pkg !in removed || write(storeFile(context, true), removed, pkg, false)
         }
-        if (!write(store(context, true), removed, pkg, true)) return false
-        if (pkg in additions) write(store(context, false), additions, pkg, false)
+        if (!write(storeFile(context, true), removed, pkg, true)) return false
+        if (pkg in additions) write(storeFile(context, false), additions, pkg, false)
         return true
     }
 
-    private fun write(file: AtomicFile, saved: Set<String>, pkg: String, added: Boolean): Boolean {
-        var out: FileOutputStream? = null
-        return try {
-            val bytes = encode(change(saved, pkg, added)).toByteArray(StandardCharsets.UTF_8)
-            out = file.startWrite(); out.write(bytes); file.finishWrite(out); true
-        } catch (e: Exception) {
-            out?.let(file::failWrite)
-            Log.w("TvHome.Library", "Could not save shortcut choice", e)
-            false
-        }
+    private fun write(file: File, saved: Set<String>, pkg: String, added: Boolean): Boolean {
+        if (AtomicFiles.writeText(file, encode(change(saved, pkg, added)))) return true
+        Log.w("TvHome.Library", "Could not save shortcut choice")
+        return false
     }
 
         fun visible(tvApp: Boolean, themeHidden: Boolean, explicitlyAdded: Boolean, removedFromHome: Boolean = false): Boolean =
@@ -235,13 +209,12 @@ class AppLibraryDialog(
     private val changed: Runnable,
     private val dismissed: Runnable
 ) {
-    private data class Known(val updated: Long, val label: String, val locale: String)
-
     private val loader = LatestTaskExecutor("app-library")
     private val main = Handler(Looper.getMainLooper())
     private val icons = HashMap<String, Drawable>()
     private val iconsLoading = HashSet<String>()
     @Volatile private var closed = false
+    private var overlayDepthAcquired = false
     private val loads = LibraryLoads()
     private val okOpens = okOpens && !selectionMode
     private val rtl = activity.resources.getBoolean(R.bool.rtl_app_grid)
@@ -261,14 +234,18 @@ class AppLibraryDialog(
         animationStyle = 0
         setOnDismissListener {
             closed = true; loader.shutdownNow(); main.removeCallbacksAndMessages(null)
-            dismissActions(); stopHighlight(); icons.clear(); dismissed.run()
+            dismissActions(); stopHighlight(); icons.clear()
+            (panel.rootView as? ViewGroup)?.let(GlassOverlays::popHost)
+            if (overlayDepthAcquired) { overlayDepthAcquired = false; SettingsLiveBridge.releaseOverlay() }
+            AppAdapter.recordModalDismiss()
+            dismissed.run()
         }
     }
 
     private lateinit var instructions: TextView
     private var totalApps = 0
-    private var allApps: List<ResolveInfo> = emptyList()
-    private var apps: List<ResolveInfo> = emptyList()
+    private var allApps: List<AppCatalog.Entry> = emptyList()
+    private var apps: List<AppCatalog.Entry> = emptyList()
     private var activeGroup: String = AppOrganization.GROUP_ALL
     private var activeInitial: Char? = null
     private var searchQuery: String = ""
@@ -280,9 +257,6 @@ class AppLibraryDialog(
     private var selectedPackage: String? = null
     private var selectedPosition = 0
     private var selectedOffset = 0
-    private val installTimes = HashMap<String, Long>()
-    private val labels = HashMap<String, String>()
-    private val tvPackages = HashSet<String>()
     private var catalogTime = 0L
     private var actionPopup: PopupWindow? = null
     private var catalog: RecyclerView? = null
@@ -304,7 +278,9 @@ class AppLibraryDialog(
         dismissActions()
         if (popup.isShowing) popup.dismiss()
         else if (!closed) {
-            closed = true; loader.shutdownNow(); main.removeCallbacksAndMessages(null); dismissed.run()
+            closed = true; loader.shutdownNow(); main.removeCallbacksAndMessages(null)
+            if (overlayDepthAcquired) { overlayDepthAcquired = false; SettingsLiveBridge.releaseOverlay() }
+            dismissed.run()
         }
     }
 
@@ -313,11 +289,11 @@ class AppLibraryDialog(
 
     private fun reveal() {
         popup.showAtLocation(activity.window.decorView, Gravity.CENTER, 0, 0)
-        val container = panel.rootView
-        (container.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-            lp.dimAmount = 0.55f
-            activity.windowManager.updateViewLayout(container, lp)
+        GlassOverlays.applyPopupDim(activity, panel, GlassOverlays.DIM_MODAL)
+        (panel.rootView as? ViewGroup)?.let(GlassOverlays::pushHost)
+        if (!overlayDepthAcquired) {
+            overlayDepthAcquired = true
+            SettingsLiveBridge.acquireOverlay()
         }
         Motion.fadeInPanel(panel, reducedMotion)
     }
@@ -326,74 +302,38 @@ class AppLibraryDialog(
         if (closed) return
         dismissActions()
         val loadId = loads.start(reveal)
-        val pm = activity.packageManager
-        val self = activity.packageName
-        val locale = activity.resources.configuration.locales.toLanguageTags()
         loader.execute {
             if (closed) return@execute
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            val unique = LinkedHashMap<String, ResolveInfo>()
-            val tv = HashSet<String>()
-            for (cat in arrayOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
-                for (info in pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(cat), 0)) {
-                    val ai = info.activityInfo ?: continue
-                    if (!ai.exported) continue
-                    val pkg = ai.packageName
-                    if (cat == Intent.CATEGORY_LEANBACK_LAUNCHER) tv.add(pkg)
-                    if (pkg != self) unique.putIfAbsent(pkg, info)
-                }
-            }
-            val names = HashMap<String, String>()
-            val installed = HashMap<String, Long>()
-            val groups = HashMap<String, String>()
+            val snapshot = AppCatalog.query(activity)
+            val groups = HashMap<String, String>(snapshot.entries.size)
             val custMgr = AppCustomizationManager.getInstance(activity)
             val customGroupList = custMgr.customGroups()
-            for ((pkg, info) in unique) {
+            for (entry in snapshot.entries) {
                 if (closed) return@execute
-                var updated = 0L
-                var isGame = false
-                try {
-                    val pi = pm.getPackageInfo(pkg, 0)
-                    installed[pkg] = pi.firstInstallTime; updated = pi.lastUpdateTime
-                    val appInfo = pi.applicationInfo
-                    @Suppress("DEPRECATION")
-                    isGame = appInfo != null && ((appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-                        || (Build.VERSION.SDK_INT >= 26 && appInfo.category == ApplicationInfo.CATEGORY_GAME))
-                } catch (_: Exception) { installed[pkg] = 0L }
-                var known = KNOWN[pkg]
-                if (known == null || known.updated != updated || known.locale != locale) {
-                    known = Known(updated, loadLabel(pm, info), locale)
-                    KNOWN[pkg] = known
-                }
-                names[pkg] = known.label
-                groups[pkg] = AppOrganization.resolveGroup(pkg, known.label, isGame, custMgr.getGroup(pkg))
+                groups[entry.pkg] = AppOrganization.resolveGroup(entry.pkg, entry.label, entry.isGame, custMgr.getGroup(entry.pkg))
             }
-            KNOWN.keys.retainAll(unique.keys)
             main.post {
                 if (closed || !loads.isLatest(loadId)) return@post
-                tvPackages.clear(); tvPackages.addAll(tv)
-                installTimes.clear(); installTimes.putAll(installed)
-                labels.clear(); labels.putAll(names)
                 resolvedGroups.clear(); resolvedGroups.putAll(groups)
                 customGroups = customGroupList
-                fill(ArrayList(unique.values))
+                fill(ArrayList(snapshot.entries))
                 if (loads.takeReveal()) reveal()
             }
         }
     }
 
-    private fun fill(catalogue: MutableList<ResolveInfo>) {
+    private fun fill(catalogue: MutableList<AppCatalog.Entry>) {
         totalApps = catalogue.size
-        val home = catalogue.associate { it.activityInfo.packageName to onHome.test(it.activityInfo.packageName) }
+        val home = catalogue.associate { it.pkg to onHome.test(it.pkg) }
         catalogTime = System.currentTimeMillis()
         val collator = Collator.getInstance()
         catalogue.sortWith { a, b ->
-            val pa = a.activityInfo.packageName; val pb = b.activityInfo.packageName
-            val ha = home[pa] == true; val hb = home[pb] == true
-            if (selectionMode) LibraryApps.compareCatalog(ha, label(a), pa, hb, label(b), pb, collator)
+            val ha = home[a.pkg] == true; val hb = home[b.pkg] == true
+            if (selectionMode) LibraryApps.compareCatalog(ha, a.label, a.pkg, hb, b.label, b.pkg, collator)
             else {
-                val p = LibraryApps.comparePriority(ha, installTimes[pa] ?: 0L, hb, installTimes[pb] ?: 0L, catalogTime)
-                if (p != 0) p else collator.compare(label(a), label(b)).let { if (it != 0) it else pa.compareTo(pb) }
+                val p = LibraryApps.comparePriority(ha, a.firstInstallTime, hb, b.firstInstallTime, catalogTime)
+                if (p != 0) p else collator.compare(a.label, b.label).let { if (it != 0) it else a.pkg.compareTo(b.pkg) }
             }
         }
         allApps = catalogue
@@ -402,12 +342,11 @@ class AppLibraryDialog(
     }
 
     private fun applyFilters() {
-        apps = allApps.filter { ri ->
-            val pkg = ri.activityInfo.packageName
+        apps = allApps.filter { entry ->
             AppOrganization.matches(
-                label = label(ri),
-                pkg = pkg,
-                resolvedGroup = resolvedGroups[pkg] ?: AppOrganization.GROUP_TOOLS,
+                label = entry.label,
+                pkg = entry.pkg,
+                resolvedGroup = resolvedGroups[entry.pkg] ?: AppOrganization.GROUP_TOOLS,
                 activeGroup = activeGroup,
                 activeInitial = activeInitial,
                 query = searchQuery
@@ -463,14 +402,9 @@ class AppLibraryDialog(
             .show()
     }
 
-    private fun label(app: ResolveInfo): String {
-        val pkg = app.activityInfo.packageName
-        return labels.getOrPut(pkg) { loadLabel(activity.packageManager, app) }
-    }
-
-    private fun bindIcon(icon: ImageView, app: ResolveInfo) {
+    private fun bindIcon(icon: ImageView, app: AppCatalog.Entry) {
         if (closed) return
-        val pkg = app.activityInfo.packageName
+        val pkg = app.pkg
         icon.tag = pkg
         val cached = icons[pkg]
         icon.setImageDrawable(cached)
@@ -480,7 +414,9 @@ class AppLibraryDialog(
             if (closed) return@execute
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             val bound = maxOf(192, dp(120))
-            val loaded = runCatching { ArtworkBudget.capBitmapDrawable(activity.resources, app.loadIcon(pm), bound, bound) }.getOrNull()
+            val raw = runCatching { pm.getActivityIcon(app.componentName()) }.getOrNull()
+                ?: runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
+            val loaded = raw?.let { runCatching { ArtworkBudget.capBitmapDrawable(activity.resources, it, bound, bound) }.getOrNull() }
             main.post {
                 iconsLoading.remove(pkg)
                 if (closed) return@post
@@ -590,8 +526,8 @@ class AppLibraryDialog(
             lRow.addView(allInitialBtn, LinearLayout.LayoutParams(-2, dp(28)).apply { marginEnd = dp(5) })
 
             val populated = allApps.asSequence()
-                .filter { activeGroup.isEmpty() || activeGroup.equals(resolvedGroups[it.activityInfo.packageName], ignoreCase = true) }
-                .map { AppOrganization.initialOf(label(it)) }
+                .filter { activeGroup.isEmpty() || activeGroup.equals(resolvedGroups[it.pkg], ignoreCase = true) }
+                .map { AppOrganization.initialOf(it.label) }
                 .toSortedSet()
             for (ch in populated) {
                 val c = makeChip(ch.toString(), activeInitial == ch) {
@@ -644,7 +580,7 @@ class AppLibraryDialog(
         libraryHighlight = FocusHighlight(shelfLayout, list, glow, animations, reducedMotion, animations && !reducedMotion, false, 20, false, 10f)
         panel.addView(shelfLayout, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val target = apps.indexOfFirst { it.activityInfo.packageName == selectedPackage }
+        val target = apps.indexOfFirst { it.pkg == selectedPackage }
             .let { if (it >= 0) it else minOf(selectedPosition, apps.size - 1) }
         (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, selectedOffset)
         list.post {
@@ -675,107 +611,67 @@ class AppLibraryDialog(
         else lm.getDecoratedLeft(card) - lp.leftMargin - list.paddingLeft
     }
 
-    private fun changeHome(app: ResolveInfo, add: Boolean) {
-        if (!LibraryApps.save(activity, app.activityInfo.packageName, add)) {
-            Toast.makeText(activity, R.string.library_save_failed, Toast.LENGTH_LONG).show(); return
+    private fun changeHome(app: AppCatalog.Entry, add: Boolean) {
+        if (!LibraryApps.save(activity, app.pkg, add)) {
+            GlassHud.show(activity, R.string.library_save_failed, long = true); return
         }
         if (selectionMode) {
             val pos = apps.indexOf(app)
             val next = if (add) -1 else LibraryApps.nextAfterRemoval(pos, apps.size)
             selectedOffset = if (!add) measureCardOffset(pos) else 0
-            selectedPackage = if (next >= 0) apps[next].activityInfo.packageName else app.activityInfo.packageName
+            selectedPackage = if (next >= 0) apps[next].pkg else app.pkg
             changed.run(); fill(ArrayList(apps)); return
         }
         selectedOffset = 0
         if (add) {
             selectedOffset = measureCardOffset(selectedPosition)
-            val next = LibraryApps.nextFocus(selectedPosition, apps.size) { !onHome.test(apps[it].activityInfo.packageName) }
-            if (next >= 0) { selectedPackage = apps[next].activityInfo.packageName; selectedPosition = next }
+            val next = LibraryApps.nextFocus(selectedPosition, apps.size) { !onHome.test(apps[it].pkg) }
+            if (next >= 0) { selectedPackage = apps[next].pkg; selectedPosition = next }
         }
         dismissActions(); changed.run(); refresh()
     }
 
-    private fun open(app: ResolveInfo) {
-        val pkg = app.activityInfo.packageName
-        val appName = label(app)
-        val launchNow = {
-            close()
-            val intent = Intent(Intent.ACTION_MAIN)
-                .setComponent(ComponentName(pkg, app.activityInfo.name))
-                .apply {
-                    if (pkg in tvPackages) addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                }
-            try { activity.startActivity(intent, LaunchMotion.options(activity, animations, reducedMotion)) }
-            catch (_: ActivityNotFoundException) { toastCantOpen(app) }
-            catch (_: SecurityException) { toastCantOpen(app) }
-        }
-        AppPinLock.guardLaunch(activity, pkg, appName, launchNow)
+    private fun open(app: AppCatalog.Entry) {
+        AppLaunchRouter.openPackage(
+            context = activity,
+            pkg = app.pkg,
+            label = app.label,
+            explicitComponent = app.componentName(),
+            isLeanback = app.isTv,
+            animations = animations,
+            reducedMotion = reducedMotion,
+            onBeforeLaunch = ::close
+        )
     }
 
-    private fun toastCantOpen(app: ResolveInfo) =
-        Toast.makeText(activity, activity.getString(R.string.cant_open, label(app)), Toast.LENGTH_SHORT).show()
-
-    private fun showActions(app: ResolveInfo, anchor: View) {
+    private fun showActions(app: AppCatalog.Entry, anchor: View) {
         dismissActions()
-        val pkg = app.activityInfo.packageName
+        val pkg = app.pkg
         selectedPackage = pkg
         libraryHighlight?.settle()
-        val menuPanel = activity.layoutInflater.inflate(R.layout.popup_inputs, panel, false).also {
-            GlassSurface.apply(it, false); FocusMotion.install(it)
-        }
+        val menuPanel = activity.layoutInflater.inflate(R.layout.popup_inputs, panel, false)
         val rows = menuPanel.findViewById<LinearLayout>(R.id.rows)
-        val menu = PopupWindow(menuPanel, dp(220), ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            isOutsideTouchable = true; animationStyle = 0; elevation = 0f
-            setOnDismissListener { if (actionPopup === this) actionPopup = null; restoreCardFocus() }
+        var createdMenu: PopupWindow? = null
+        createdMenu = GlassPopupMenu.create(menuPanel, dp(220)) {
+            if (actionPopup === createdMenu) actionPopup = null
+            restoreCardFocus()
         }
-        actionPopup = menu
-        addAction(rows, R.string.library_open) { open(app) }
+        actionPopup = createdMenu
+        GlassPopupMenu.addRow(activity, rows, title = activity.getString(R.string.library_open), reducedMotion = reducedMotion) { open(app) }
         val home = onHome.test(pkg)
-        addAction(rows, if (home) R.string.library_remove_shortcut else R.string.library_add_home) { changeHome(app, !home) }
+        GlassPopupMenu.addRow(
+            activity, rows,
+            title = activity.getString(if (home) R.string.library_remove_shortcut else R.string.library_add_home),
+            reducedMotion = reducedMotion
+        ) { changeHome(app, !home) }
         SystemSettings.appInfo(activity, pkg)?.let { info ->
-            addAction(rows, R.string.library_app_info) {
+            GlassPopupMenu.addRow(activity, rows, title = activity.getString(R.string.library_app_info), reducedMotion = reducedMotion) {
                 close()
-                try { activity.startActivity(info) }
-                catch (_: ActivityNotFoundException) { toastCantOpen(app) }
-                catch (_: SecurityException) { toastCantOpen(app) }
+                AppLaunchRouter.openIntent(activity, info)
             }
         }
-        var menuWidth = dp(220)
-        for (i in 0 until rows.childCount) {
-            val title = rows.getChildAt(i).findViewById<TextView>(R.id.title)
-            menuWidth = maxOf(menuWidth, Math.ceil(title.paint.measureText(title.text.toString()).toDouble()).toInt() + dp(58))
-            title.ellipsize = TextUtils.TruncateAt.END
-        }
-        menuWidth = minOf(menuWidth, panel.width - dp(24))
-        menu.width = menuWidth
-        menuPanel.measure(View.MeasureSpec.makeMeasureSpec(menuWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val loc = IntArray(2).also(anchor::getLocationOnScreen)
-        val pLoc = IntArray(2).also(panel::getLocationOnScreen)
-        val screen = Rect(pLoc[0], pLoc[1], pLoc[0] + panel.width, pLoc[1] + panel.height)
-        val x = (loc[0] + anchor.width - dp(12)).coerceIn(screen.left + dp(12), maxOf(screen.left + dp(12), screen.right - menuWidth - dp(12)))
-        val y = (loc[1] + dp(8)).coerceIn(screen.top + dp(12), maxOf(screen.top + dp(12), screen.bottom - menuPanel.measuredHeight - dp(12)))
-        menu.showAtLocation(activity.window.decorView, Gravity.TOP or Gravity.START, x, y)
-        Motion.revealPopup(menuPanel, -dp(8).toFloat(), 0f, reducedMotion)
+        GlassPopupMenu.showAnchored(activity, createdMenu, menuPanel, rows, anchor, panel, density, reducedMotion)
         rows.getChildAt(0).requestFocus()
-    }
-
-    private fun addAction(rows: LinearLayout, labelRes: Int, action: () -> Unit) {
-        val row = activity.layoutInflater.inflate(R.layout.item_input, rows, false).apply {
-            findViewById<TextView>(R.id.title).setText(labelRes)
-            isFocusableInTouchMode = true
-            findViewById<View>(R.id.icon).visibility = View.GONE
-            findViewById<View>(R.id.dot).visibility = View.GONE
-            findViewById<View>(R.id.status).visibility = View.GONE
-            setOnClickListener { action() }
-            setOnKeyListener { v, key, ev ->
-                val idx = rows.indexOfChild(v)
-                ev.action == KeyEvent.ACTION_DOWN && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
-                    || (key == KeyEvent.KEYCODE_DPAD_UP && idx == 0) || (key == KeyEvent.KEYCODE_DPAD_DOWN && idx == rows.childCount - 1))
-            }
-        }
-        rows.addView(row)
     }
 
     private fun text(value: String, appearance: Int) = TextView(activity).apply {
@@ -806,11 +702,11 @@ class AppLibraryDialog(
 
         override fun onBindViewHolder(holder: Row, position: Int) {
             val app = apps[position]
-            val pkg = app.activityInfo.packageName
+            val pkg = app.pkg
             bindIcon(holder.itemView.findViewById(R.id.icon), app)
-            holder.itemView.findViewById<TextView>(R.id.title).apply { text = label(app); ellipsize = TextUtils.TruncateAt.END }
+            holder.itemView.findViewById<TextView>(R.id.title).apply { text = app.label; ellipsize = TextUtils.TruncateAt.END }
             val home = onHome.test(pkg)
-            val recent = !selectionMode && LibraryApps.recent(installTimes[pkg] ?: 0L, catalogTime)
+            val recent = !selectionMode && LibraryApps.recent(app.firstInstallTime, catalogTime)
             holder.itemView.findViewById<TextView>(R.id.status).apply {
                 setText(if (home) R.string.library_on_home else if (recent) R.string.library_recent else R.string.library_add_home)
                 visibility = if (home || !okOpens) View.VISIBLE else View.INVISIBLE
@@ -855,11 +751,4 @@ class AppLibraryDialog(
     }
 
     private class Row(view: View) : RecyclerView.ViewHolder(view)
-
-    companion object {
-        private val KNOWN = ConcurrentHashMap<String, Known>()
-        private fun loadLabel(pm: PackageManager, app: ResolveInfo): String =
-            runCatching { Cards.cleanLabel(app.loadLabel(pm).toString(), app.activityInfo.packageName) }
-                .getOrDefault(app.activityInfo.packageName)
-    }
 }

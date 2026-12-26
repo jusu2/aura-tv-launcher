@@ -2,36 +2,29 @@ package com.gathin.tvhome.home
 
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.media.tv.TvInputManager
 import android.os.Handler
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
-import com.gathin.tvhome.AppAdapter
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
 import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.core.SafeModeGuard
 import com.gathin.tvhome.glass.GlassDialogBuilder
-import com.gathin.tvhome.glass.GlassSurface
-import com.gathin.tvhome.motion.FocusMotion
+import com.gathin.tvhome.glass.GlassPopupMenu
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.platform.AppLaunchRouter
 
 /**
- * Owns Home screen overlay chrome: desktop depth pushback spring when Settings drawer opens,
- * liquid-glass popups & input/menu rows, Safe Mode recovery banner, and safe external activity launches.
+ * Owns Home screen overlay chrome: desktop depth pushback spring when drawers/modals open,
+ * popup tracking via unified [GlassPopupMenu], Safe Mode recovery banner, and [AppLaunchRouter] delegation.
  */
 internal class HomeChromeController(
     private val activity: Activity,
@@ -59,7 +52,7 @@ internal class HomeChromeController(
             return
         }
         val cfg = cfgProvider()
-        // Stagger cleanly after the 5-frame drawer slide so MainActivity and Settings never contend on the same RenderThread VSync.
+        // Stagger cleanly after drawer/modal entry frames so MainActivity and overlay never contend on the same VSync.
         if (cfg.animations && !cfg.reducedMotion && ValueAnimator.areAnimatorsEnabled()) {
             handler.postDelayed(depthOpenTask, 240L)
         } else {
@@ -93,43 +86,19 @@ internal class HomeChromeController(
     }
 
     fun glassPopup(panel: View, width: Int): PopupWindow {
-        GlassSurface.apply(panel, false)
-        FocusMotion.install(panel)
-        return PopupWindow(panel, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            isOutsideTouchable = true; animationStyle = 0; elevation = 0f
-            setOnDismissListener { if (openPopup === this) openPopup = null; AppAdapter.recordModalDismiss() }
-            openPopup = this
-        }
+        var created: PopupWindow? = null
+        created = GlassPopupMenu.create(panel, width) { if (openPopup === created) openPopup = null }
+        openPopup = created
+        return created
     }
 
-    fun dropIn(popup: PopupWindow, panel: View, anchor: View, gravity: Int) {
-        popup.showAsDropDown(anchor, 0, (10 * density).toInt(), gravity)
-        Motion.revealPopup(panel, -8 * density, 0f, cfgProvider().reducedMotion)
-    }
+    fun dropIn(popup: PopupWindow, panel: View, anchor: View, gravity: Int) =
+        GlassPopupMenu.dropIn(popup, panel, anchor, gravity, density, cfgProvider().reducedMotion)
 
-    fun addSeparator(rows: LinearLayout) {
-        val m = (6 * density).toInt(); val h = (12 * density).toInt()
-        rows.addView(
-            View(activity).apply { setBackgroundColor(0x1FFFFFFF) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, density.toInt()).apply { setMargins(h, m, h, m) }
-        )
-    }
+    fun addSeparator(rows: LinearLayout) = GlassPopupMenu.addSeparator(activity, rows, density)
 
     fun addInputRow(rows: LinearLayout, popup: PopupWindow, iconRes: Int, title: String, state: Int, action: Runnable) {
-        val row = activity.layoutInflater.inflate(R.layout.item_input, rows, false).apply {
-            findViewById<ImageView>(R.id.icon).setImageResource(iconRes)
-            findViewById<TextView>(R.id.title).text = title
-            val status = findViewById<TextView>(R.id.status)
-            val dot = findViewById<View>(R.id.dot)
-            when (state) {
-                TvInputManager.INPUT_STATE_CONNECTED -> { status.setText(R.string.connected); dot.visibility = View.VISIBLE }
-                TvInputManager.INPUT_STATE_DISCONNECTED -> { status.setText(R.string.not_connected); dot.visibility = View.GONE }
-                else -> { status.visibility = View.GONE; dot.visibility = View.GONE }
-            }
-            setOnClickListener { popup.dismiss(); action.run() }
-        }
-        rows.addView(row)
+        GlassPopupMenu.addInputStateRow(activity, rows, popup, iconRes, title, state, cfgProvider().reducedMotion, action)
     }
 
     fun mountSafeModeBanner() {
@@ -148,7 +117,9 @@ internal class HomeChromeController(
                     .setTitle(R.string.safe_mode_dialog_title)
                     .setMessage(activity.getString(R.string.safe_mode_dialog_msg, reason))
                     .setPositiveButton(R.string.safe_mode_reset_action) { _, _ ->
-                        SafeModeGuard.resetRiskyConfigAndExit(activity, Config.SETTINGS_NAME, Config.FILE_NAME)
+                        SafeModeGuard.resetRiskyConfigAndExit(
+                            activity, Config.SETTINGS_NAME, Config.FILE_NAME, Config.SAFE_MODE_RESET_KEYS
+                        )
                         Config.invalidateCache()
                         activity.recreate()
                     }
@@ -167,10 +138,7 @@ internal class HomeChromeController(
     }
 
     fun openExternal(i: Intent) {
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try { activity.startActivity(i) }
-        catch (_: ActivityNotFoundException) { Toast.makeText(activity, R.string.not_available, Toast.LENGTH_SHORT).show() }
-        catch (_: SecurityException) { Toast.makeText(activity, R.string.not_available, Toast.LENGTH_SHORT).show() }
+        AppLaunchRouter.openIntent(activity, i)
     }
 
     fun destroy() {

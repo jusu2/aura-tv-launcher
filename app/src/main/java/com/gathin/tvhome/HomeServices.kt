@@ -1,10 +1,10 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.platform.AppLaunchRouter
 import com.gathin.tvhome.platform.RemoteKeys
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentResolver
@@ -26,7 +26,6 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -175,9 +174,7 @@ class HomeKeyService : AccessibilityService() {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 val open = if (settingsPanel) Intent(this, QuickSettingsActivity::class.java)
                 else SystemSettings.intent(this, Settings.ACTION_SETTINGS)
-                try { startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (_: ActivityNotFoundException) { Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show() }
-                catch (_: SecurityException) { Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show() }
+                AppLaunchRouter.openIntent(this, open)
             }
             return true
         }

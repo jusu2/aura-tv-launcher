@@ -6,11 +6,16 @@ import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.AtomicFile
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URI
 import java.net.URL
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -58,9 +63,56 @@ inline fun Activity.postIfAlive(crossinline block: () -> Unit) {
     runOnUiThread { if (!isFinishing && !isDestroyed) block() }
 }
 
+/** Single-source-of-truth power-cut-safe bounded file I/O replacing duplicated AtomicFile boilerplate. */
+object AtomicFiles {
+    const val DEFAULT_MAX_BYTES = 512 * 1024
+
+    fun exists(file: File): Boolean = file.exists() || File("${file.path}.bak").exists()
+
+    /**
+     * Reads UTF-8 text via [AtomicFile] with a hard byte ceiling.
+     * Returns `null` when neither base nor `.bak` exists; throws [IOException] on corruption or overflow.
+     */
+    @Throws(IOException::class)
+    fun readText(file: File, maxBytes: Int = DEFAULT_MAX_BYTES): String? {
+        if (!exists(file)) return null
+        val af = AtomicFile(file)
+        af.openRead().use { input ->
+            val out = ByteArrayOutputStream(minOf(4096, maxBytes))
+            val buf = ByteArray(4096)
+            while (true) {
+                val n = input.read(buf)
+                if (n == -1) break
+                if (out.size() + n > maxBytes) throw IOException("${file.name} exceeds $maxBytes bytes")
+                out.write(buf, 0, n)
+            }
+            return String(out.toByteArray(), StandardCharsets.UTF_8)
+        }
+    }
+
+    /** Atomically writes raw bytes; rolls back `.new` cleanly on failure. */
+    fun writeBytes(file: File, bytes: ByteArray): Boolean {
+        val af = AtomicFile(file)
+        var out: FileOutputStream? = null
+        return try {
+            out = af.startWrite()
+            out.write(bytes)
+            af.finishWrite(out)
+            true
+        } catch (_: IOException) {
+            out?.let(af::failWrite)
+            false
+        }
+    }
+
+    /** Atomically writes UTF-8 text; rolls back cleanly on failure. */
+    fun writeText(file: File, content: String): Boolean =
+        writeBytes(file, content.toByteArray(StandardCharsets.UTF_8))
+}
+
 /** Validates remote URLs, blocks HTTPS->HTTP downgrades, and prevents loopback/link-local/cross-boundary SSRF. */
 object UrlSafety {
-    const val USER_AGENT = "AuraTVLauncher/7.0.1 (AndroidTV)"
+    const val USER_AGENT = "AuraTVLauncher/7.2.0 (AndroidTV)"
     const val DEFAULT_MAX_REDIRECTS = 5
 
     fun isSupportedRemoteUrl(rawUrl: String?): Boolean {

@@ -8,13 +8,11 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.content.res.Resources
 import android.os.Build
-import android.util.AtomicFile
 import android.util.Log
+import com.gathin.tvhome.core.AtomicFiles
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.TreeMap
 import java.util.function.Supplier
@@ -402,8 +400,7 @@ object Cards {
     fun storeFile(ctx: Context): File = File(ctx.filesDir, STORE_FILE)
 
     fun load(file: File): MutableMap<String, Record> {
-        if (!file.exists()) return TreeMap()
-        val text = try { String(AtomicFile(file).readFully(), StandardCharsets.UTF_8) }
+        val text = try { AtomicFiles.readText(file) ?: return TreeMap() }
         catch (e: IOException) { Log.w(TAG, "cannot read ${file.name}: $e"); return TreeMap() }
         return decode(text) ?: run {
             Log.w(TAG, "${file.name} is not valid; moved to $STORE_FILE.bad")
@@ -412,12 +409,9 @@ object Cards {
     }
 
     fun save(file: File, records: Map<String, Record>): Boolean {
-        val af = AtomicFile(file); var out: FileOutputStream? = null
-        return try {
-            out = af.startWrite(); out.write(encode(records).toByteArray(StandardCharsets.UTF_8)); af.finishWrite(out); true
-        } catch (e: IOException) {
-            Log.w(TAG, "cannot write ${file.name}: $e"); out?.let(af::failWrite); false
-        }
+        if (AtomicFiles.writeText(file, encode(records))) return true
+        Log.w(TAG, "cannot write ${file.name}")
+        return false
     }
 
     fun decide(file: File, card: Card, show: Boolean): Boolean {

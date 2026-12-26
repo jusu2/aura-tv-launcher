@@ -119,10 +119,15 @@ object SafeModeGuard {
     }
 
     /**
-     * Recovery action: quarantines external `config.json` (renames to `.bak`) and resets visual/wallpaper
-     * SharedPreferences keys, then clears Safe Mode so the launcher restarts cleanly.
+     * Recovery action: quarantines external `config.json` (renames to `.bak`) and resets caller-specified
+     * risky SharedPreferences keys, then clears Safe Mode so the launcher restarts cleanly.
      */
-    fun resetRiskyConfigAndExit(context: Context, settingsPrefName: String, configFileName: String) {
+    fun resetRiskyConfigAndExit(
+        context: Context,
+        settingsPrefName: String,
+        configFileName: String,
+        riskyPrefKeys: Array<String>
+    ) {
         runCatching {
             context.getExternalFilesDir(null)?.let { dir ->
                 val cfg = File(dir, configFileName)
@@ -130,12 +135,9 @@ object SafeModeGuard {
             }
         }
         runCatching {
-            context.getSharedPreferences(settingsPrefName, Context.MODE_PRIVATE).edit()
-                .remove("wallpaper_source_mode")
-                .remove("wallpaper_choice")
-                .remove("custom_wallpaper_feed_url")
-                .remove("advanced_effects")
-                .commit()
+            context.getSharedPreferences(settingsPrefName, Context.MODE_PRIVATE).edit().apply {
+                for (key in riskyPrefKeys) remove(key)
+            }.commit()
         }
         exitSafeMode(context)
     }

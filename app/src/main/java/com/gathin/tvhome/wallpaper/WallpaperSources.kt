@@ -755,7 +755,7 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
     }
 
     private fun rotateCustomUrl(req: Int, source: String) {
-        val url = prefs.getString("custom_wallpaper_feed_url", "").orEmpty()
+        val url = prefs.getString(Config.KEY_CUSTOM_WALLPAPER_FEED_URL, "").orEmpty()
         val fb = { rotateBing(req, source) { listener?.onClearWallpaper() } }
         if (url.isEmpty()) fb() else fetch(req, source, url, null, fb)
     }

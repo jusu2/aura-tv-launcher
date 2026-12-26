@@ -8,11 +8,15 @@ import com.gathin.tvhome.R
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.glass.GlassOverlays
+import com.gathin.tvhome.glass.GlassPopupMenu
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.glass.TileRimDrawable
 import com.gathin.tvhome.library.LibraryApps
 import com.gathin.tvhome.motion.FocusMotion
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionFeedback
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -24,11 +28,9 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.text.TextUtils
-import android.util.AtomicFile
 import android.util.Log
 import android.util.LruCache
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -36,15 +38,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.AtomicFiles
 import com.gathin.tvhome.core.MemoryCleaner
 import com.gathin.tvhome.library.AppOrganization
 import com.gathin.tvhome.library.AppPinLock
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.Locale
@@ -85,10 +86,9 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
             if (loaded) return
             loaded = true
             data.clear()
-            val file = AtomicFile(File(ctx.filesDir, FILE_NAME))
-            if (!file.baseFile.exists() && !File("${file.baseFile.path}.bak").exists()) return
+            val file = File(ctx.filesDir, FILE_NAME)
             try {
-                val raw = file.openRead().bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val raw = AtomicFiles.readText(file) ?: return
                 data.putAll(parseJson(raw))
             } catch (e: Exception) { Log.e(TAG, "Could not read customizations", e) }
         }
@@ -191,10 +191,7 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
         val target = File(ctx.filesDir, FILE_NAME)
         AppExecutors.diskWrite().execute {
             synchronized(lock) { if (gen != persistGeneration) return@execute }
-            val file = AtomicFile(target)
-            var out: FileOutputStream? = null
-            try { out = file.startWrite(); out.write(payload); file.finishWrite(out) }
-            catch (e: Exception) { out?.let(file::failWrite); Log.e(TAG, "Could not persist customizations", e) }
+            if (!AtomicFiles.writeBytes(target, payload)) Log.e(TAG, "Could not persist customizations")
         }
         return true
     }
@@ -383,14 +380,14 @@ internal class TileMenuController(
         }
         if (position < adapter.movableCount()) {
             addMenuRow(rows, popup, R.string.tile_move) {
-                if (host.beginReorderAndPickUp(key)) Toast.makeText(activity, R.string.reorder_hint, Toast.LENGTH_LONG).show()
+                if (host.beginReorderAndPickUp(key)) GlassHud.show(activity, R.string.reorder_hint, long = true)
             }
         }
         addMenuRow(rows, popup, R.string.edit_app) { showAppEditDialog(position, pkg, adapter.labelAt(position)) }
         if (appLibraryEnabled) {
             addMenuRow(rows, popup, R.string.library_remove_shortcut) {
                 if (LibraryApps.save(activity, pkg, false)) host.reloadApps(false)
-                else Toast.makeText(activity, R.string.library_save_failed, Toast.LENGTH_LONG).show()
+                else GlassHud.show(activity, R.string.library_save_failed, long = true)
             }
         }
         SystemSettings.appInfo(activity, pkg)?.let { info ->
@@ -414,21 +411,17 @@ internal class TileMenuController(
     }
 
     private fun addMenuRow(rows: LinearLayout, popup: PopupWindow, titleRes: Int, iconRes: Int = 0, action: () -> Unit) {
-        val row = activity.layoutInflater.inflate(R.layout.item_input, rows, false).apply {
-            val iconView = findViewById<ImageView>(R.id.icon)
-            if (iconRes != 0) {
-                iconView.setImageResource(iconRes)
-                iconView.imageTintList = android.content.res.ColorStateList.valueOf(activity.getColor(R.color.glass_text_rest))
-                iconView.visibility = View.VISIBLE
-            } else {
-                iconView.visibility = View.GONE
-            }
-            findViewById<View>(R.id.dot).visibility = View.GONE
-            findViewById<View>(R.id.status).visibility = View.GONE
-            findViewById<TextView>(R.id.title).setText(titleRes)
+        GlassPopupMenu.addRow(
+            activity = activity,
+            rows = rows,
+            iconRes = iconRes,
+            title = activity.getString(titleRes),
+            tintIcon = iconRes != 0,
+            reducedMotion = reducedMotion
+        ) {
+            popup.dismiss()
+            action()
         }
-        bindConfirmKey(row) { popup.dismiss(); action() }
-        rows.addView(row)
     }
 
     private fun showAppEditDialog(position: Int, pkg: String, currentLabel: String?) {
@@ -438,10 +431,6 @@ internal class TileMenuController(
         }
         val dialog = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             setContentView(view); setCancelable(true)
-            window?.apply {
-                addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(0.65f)
-            }
         }
         val previewCard = view.findViewById<View>(R.id.previewCard)
         val previewBanner = view.findViewById<ImageView>(R.id.previewBanner)
@@ -566,7 +555,7 @@ internal class TileMenuController(
                 valStyle.text = styleName(styleVal)
                 refreshLivePreview()
                 host.reloadApps(false)
-                Toast.makeText(activity, styleName(styleVal), Toast.LENGTH_SHORT).show()
+                GlassHud.show(activity, styleName(styleVal))
             }
         }
         val rowAccent = view.findViewById<View>(R.id.rowAccent)
@@ -579,7 +568,7 @@ internal class TileMenuController(
                 valAccent.text = accentName(accent)
                 refreshLivePreview()
                 host.reloadApps(false)
-                Toast.makeText(activity, accentName(accent), Toast.LENGTH_SHORT).show()
+                GlassHud.show(activity, accentName(accent))
             }
         }
         val rowIconScale = view.findViewById<View>(R.id.rowIconScale)
@@ -621,23 +610,22 @@ internal class TileMenuController(
         view.findViewById<View>(R.id.rowLock).setOnClickListener {
             AppPinLock.toggleAppLock(activity, pkg) { locked ->
                 valLock.text = activity.getString(if (locked) R.string.pin_status_locked else R.string.pin_status_unlocked)
-                Toast.makeText(activity, if (locked) R.string.pin_app_locked_toast else R.string.pin_app_unlocked_toast, Toast.LENGTH_SHORT).show()
+                GlassHud.show(activity, if (locked) R.string.pin_app_locked_toast else R.string.pin_app_unlocked_toast)
             }
         }
         view.findViewById<View>(R.id.rowHide).setOnClickListener {
             if (!mgr.setHidden(pkg, true)) { customizationSaveFailed(); return@setOnClickListener }
             dialog.dismiss(); host.reloadApps(false)
-            Toast.makeText(activity, R.string.app_hidden_toast, Toast.LENGTH_SHORT).show()
+            GlassHud.show(activity, R.string.app_hidden_toast)
         }
         view.findViewById<View>(R.id.rowReset).setOnClickListener {
             if (!mgr.reset(pkg)) { customizationSaveFailed(); return@setOnClickListener }
             dialog.dismiss(); host.reloadApps(false)
-            Toast.makeText(activity, R.string.reset_customization, Toast.LENGTH_SHORT).show()
+            GlassHud.show(activity, R.string.reset_customization)
         }
         view.setOnClickListener { dialog.dismiss() }
-        dialog.setOnDismissListener {
+        GlassOverlays.configureModalDialog(dialog) {
             if (activeEditIcon === previewIcon) { activeEditIcon = null; activeEditKey = null }
-            AppAdapter.recordModalDismiss()
         }
         container.let { rowEditName.requestFocus() }
         dialog.show()
@@ -712,7 +700,7 @@ internal class TileMenuController(
                 }
                 findViewById<TextView>(R.id.title).text = opt
             }
-            bindConfirmKey(row) { popup.dismiss(); onSelected(idx) }
+            MotionFeedback.bindMenuRowKeys(row, rows, reducedMotion) { popup.dismiss(); onSelected(idx) }
             rows.addView(row)
         }
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -730,7 +718,7 @@ internal class TileMenuController(
             if (!AppCustomizationManager.getInstance(activity).setLabel(pkg, value)) { customizationSaveFailed(); return }
             host.reloadApps(false)
             onChanged(value?.takeIf { it.isNotEmpty() })
-            Toast.makeText(activity, R.string.app_saved_toast, Toast.LENGTH_SHORT).show()
+            GlassHud.show(activity, R.string.app_saved_toast)
         }
         GlassDialogBuilder(activity)
             .setTitle(R.string.edit_app_name).setView(input)
@@ -740,7 +728,7 @@ internal class TileMenuController(
     }
 
     private fun customizationSaveFailed() =
-        Toast.makeText(activity, R.string.customization_save_failed, Toast.LENGTH_LONG).show()
+        GlassHud.show(activity, R.string.customization_save_failed, long = true)
 
     companion object {
         private val STYLE_VALUES = intArrayOf(
@@ -772,18 +760,5 @@ internal class TileMenuController(
             R.string.accent_auto, R.string.accent_white, R.string.accent_cyan, R.string.accent_gold,
             R.string.accent_red, R.string.accent_purple, R.string.accent_emerald
         )
-
-        /** Shared D-pad OK key guard so holding OK to open a menu never activates its first row on key-up. */
-        fun bindConfirmKey(row: View, onActivate: Runnable) {
-            row.setOnClickListener { onActivate.run() }
-            var pressed = false
-            row.setOnKeyListener { _, code, ev ->
-                if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return@setOnKeyListener false
-                if (ev.action == KeyEvent.ACTION_DOWN) { if (ev.repeatCount == 0) pressed = true; return@setOnKeyListener true }
-                val fire = pressed; pressed = false
-                if (fire) onActivate.run()
-                true
-            }
-        }
     }
 }

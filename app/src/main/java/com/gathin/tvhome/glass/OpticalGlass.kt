@@ -284,11 +284,20 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
     }
 }
 
-/** Shared glass surface and focus policy for native dialogs. */
+/** Shared glass surface, dim standard, and focus policy for native AlertDialogs. */
 class GlassDialogBuilder(context: Context) : AlertDialog.Builder(context) {
     override fun create(): AlertDialog = super.create().apply {
         setOnShowListener {
-            window?.decorView?.let { GlassSurface.apply(it, false); FocusMotion.install(it) }
+            window?.let { w ->
+                w.setDimAmount(GlassOverlays.DIM_LIGHT)
+                GlassSurface.apply(w.decorView, false)
+                FocusMotion.install(w.decorView)
+                (w.decorView as? android.view.ViewGroup)?.let(GlassOverlays::pushHost)
+            }
+        }
+        setOnDismissListener {
+            (window?.decorView as? android.view.ViewGroup)?.let(GlassOverlays::popHost)
+            com.gathin.tvhome.AppAdapter.recordModalDismiss()
         }
     }
 }

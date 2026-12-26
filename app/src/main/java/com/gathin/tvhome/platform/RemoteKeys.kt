@@ -6,7 +6,6 @@ import com.gathin.tvhome.MainActivity
 import com.gathin.tvhome.SystemSettings
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -158,9 +157,16 @@ internal object RemoteKeys {
             ComponentName.unflattenFromString(pkg)?.let { start(ctx, Intent().setComponent(it)) }
             return
         }
-        val pm = ctx.packageManager
-        val open = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return
-        start(ctx, open)
+        val cfg = com.gathin.tvhome.Config.cached(ctx)
+        AppLaunchRouter.openPackage(
+            context = ctx,
+            pkg = pkg,
+            launchActions = cfg?.launchActions,
+            animations = cfg?.animations ?: true,
+            reducedMotion = cfg?.reducedMotion ?: false,
+            recordLastOpened = true,
+            enforcePinLock = ctx is android.app.Activity
+        )
     }
 
     private fun runAction(ctx: Context, target: String): Boolean {
@@ -182,7 +188,6 @@ internal object RemoteKeys {
     }
 
     private fun start(ctx: Context, intent: Intent) {
-        try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (_: ActivityNotFoundException) { } catch (_: SecurityException) { }
+        AppLaunchRouter.openIntent(ctx, intent, unavailableRes = 0)
     }
 }

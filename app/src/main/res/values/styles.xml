@@ -15,7 +15,7 @@
         <item name="android:fontFamily">@string/font_ui_medium</item>
         <item name="android:textColorPrimary">@color/glass_text</item>
         <item name="android:textColorSecondary">@color/glass_text_secondary</item>
-        <item name="android:backgroundDimAmount">0.38</item>
+        <item name="android:backgroundDimAmount">0.42</item>
         <item name="android:buttonBarButtonStyle">@style/AuraDialogButton</item>
     </style>
 

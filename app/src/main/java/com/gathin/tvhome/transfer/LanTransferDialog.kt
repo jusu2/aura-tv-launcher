@@ -1,5 +1,7 @@
 package com.gathin.tvhome.transfer
 
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.glass.GlassOverlays
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.motion.FocusMotion
 import android.app.Activity
@@ -11,10 +13,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import com.gathin.tvhome.R
 import java.io.File
 
@@ -96,7 +96,7 @@ internal object LanTransferDialog {
         val url = server.start()
         if (url == null) {
             server.close()
-            Toast.makeText(activity, R.string.lan_transfer_no_wifi, Toast.LENGTH_LONG).show()
+            GlassHud.show(activity, R.string.lan_transfer_no_wifi, long = true)
             return
         }
 
@@ -144,11 +144,7 @@ internal object LanTransferDialog {
             root.setOnClickListener { }
             setContentView(wrapper)
             setCancelable(true)
-            window?.apply {
-                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                setDimAmount(0.68f)
-            }
-            setOnDismissListener { server.close() }
+            GlassOverlays.configureModalDialog(this, keepScreenOn = true) { server.close() }
         }
 
         val closeBtn = TextView(activity).apply {

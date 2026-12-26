@@ -6,4 +6,5 @@
     <item name="motion_bump_y" type="id" />
     <item name="motion_drawer_x" type="id" />
     <item name="motion_page_x" type="id" />
+    <item name="glass_hud_view" type="id" />
 </resources>

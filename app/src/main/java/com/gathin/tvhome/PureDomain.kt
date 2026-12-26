@@ -2,15 +2,13 @@
 
 package com.gathin.tvhome
 
+import com.gathin.tvhome.core.AtomicFiles
 import com.gathin.tvhome.glass.ColorEngine
 import android.content.Context
 import android.content.res.Resources
-import android.util.AtomicFile
 import android.util.Log
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.charset.StandardCharsets
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.PI
@@ -204,19 +202,15 @@ internal class Order constructor(
         }
 
         fun load(file: File): Order? {
-            if (!file.exists()) return null
-            return try {
-                decode(String(AtomicFile(file).readFully(), StandardCharsets.UTF_8))
-                    .also { if (it == null) Log.w(TAG, "${file.name} is not valid; ignored") }
-            } catch (e: IOException) { Log.w(TAG, "cannot read ${file.name}: $e"); null }
+            val raw = try { AtomicFiles.readText(file) ?: return null }
+            catch (e: IOException) { Log.w(TAG, "cannot read ${file.name}: $e"); return null }
+            return decode(raw).also { if (it == null) Log.w(TAG, "${file.name} is not valid; ignored") }
         }
 
         fun save(file: File, order: Order): Boolean {
-            val af = AtomicFile(file); var out: FileOutputStream? = null
-            return try {
-                out = af.startWrite(); out.write(encode(order).toByteArray(StandardCharsets.UTF_8))
-                af.finishWrite(out); true
-            } catch (e: IOException) { Log.w(TAG, "cannot write ${file.name}: $e"); out?.let(af::failWrite); false }
+            if (AtomicFiles.writeText(file, encode(order))) return true
+            Log.w(TAG, "cannot write ${file.name}")
+            return false
         }
     }
 }

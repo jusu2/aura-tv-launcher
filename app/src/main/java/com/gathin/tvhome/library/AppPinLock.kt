@@ -1,8 +1,12 @@
 package com.gathin.tvhome.library
 
+import com.gathin.tvhome.glass.GlassDialogBuilder
+import com.gathin.tvhome.glass.GlassHud
+import com.gathin.tvhome.glass.GlassOverlays
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionFeedback
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -12,13 +16,10 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SoundEffectConstants
-import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import com.gathin.tvhome.R
-import com.gathin.tvhome.glass.GlassDialogBuilder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -97,7 +98,13 @@ object AppPinLock {
     }
 
     /** Single launch guard shared by Home grid and App Library. Zero overhead when unlocked. */
-    fun guardLaunch(activity: Activity, pkg: String, appLabel: String, onUnlocked: () -> Unit) {
+    fun guardLaunch(
+        activity: Activity,
+        pkg: String,
+        appLabel: String,
+        onUnlocked: () -> Unit,
+        onCancelled: (() -> Unit)? = null
+    ) {
         if (!isAppLocked(activity, pkg)) {
             onUnlocked()
             return
@@ -107,6 +114,7 @@ object AppPinLock {
             title = activity.getString(R.string.pin_unlock_title, appLabel),
             subtitle = activity.getString(R.string.pin_enter_hint),
             verifyAgainstStored = true,
+            onCancelled = onCancelled,
             onCompleted = { onUnlocked() }
         )
     }
@@ -134,7 +142,7 @@ object AppPinLock {
                     if (which == 0) promptCreateNewPin(activity, onChanged)
                     else {
                         clearPin(activity)
-                        Toast.makeText(activity, R.string.pin_disabled_toast, Toast.LENGTH_SHORT).show()
+                        GlassHud.show(activity, R.string.pin_disabled_toast)
                         onChanged()
                     }
                 }
@@ -185,7 +193,7 @@ object AppPinLock {
                 expectedSequence = first
             ) { confirmed ->
                 setPin(activity, confirmed)
-                Toast.makeText(activity, R.string.pin_saved_toast, Toast.LENGTH_SHORT).show()
+                GlassHud.show(activity, R.string.pin_saved_toast)
                 onSaved()
             }
         }
@@ -197,6 +205,7 @@ object AppPinLock {
         subtitle: String,
         verifyAgainstStored: Boolean,
         expectedSequence: String? = null,
+        onCancelled: (() -> Unit)? = null,
         onCompleted: (String) -> Unit
     ) {
         val d = activity.resources.displayMetrics.density
@@ -268,6 +277,7 @@ object AppPinLock {
             }
         }
 
+        var completed = false
         val dialog = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             val wrap = FrameLayout(activity).apply {
                 addView(panel, FrameLayout.LayoutParams(dp(420), -2, Gravity.CENTER))
@@ -276,9 +286,8 @@ object AppPinLock {
             panel.setOnClickListener { }
             setContentView(wrap)
             setCancelable(true)
-            window?.apply {
-                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(0.68f)
+            GlassOverlays.configureModalDialog(this) {
+                if (!completed) onCancelled?.invoke()
             }
         }
 
@@ -294,7 +303,7 @@ object AppPinLock {
                 return@setOnKeyListener true
             }
             val step = keyCodeToStep(keyCode) ?: return@setOnKeyListener false
-            panel.playSoundEffect(SoundEffectConstants.CLICK)
+            MotionFeedback.play(panel, SoundEffectConstants.CLICK)
             if (entered.length < PIN_LENGTH) {
                 entered.append(step)
                 syncSlots()
@@ -307,6 +316,7 @@ object AppPinLock {
                     else -> true
                 }
                 if (ok) {
+                    completed = true
                     dialog.dismiss()
                     onCompleted(seq)
                 } else {

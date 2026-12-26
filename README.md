@@ -1,11 +1,15 @@
-# Aura TV Launcher (v7.1.0)
+# Aura TV Launcher (v7.2.0)
 
-Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, curated icon styling, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
+Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, unified cross-cutting architecture, curated icon styling, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
 
 ## Core Engineering Highlights
 
 - **Zero Heavy Frameworks (~1.4 MB Dual-ABI APK)**: No Compose, Coroutines, Hilt, OkHttp, Glide, ZXing, or Gson — only `androidx.recyclerview` and `androidx.dynamicanimation`, R8-minified with `-Xlambdas=indy` and a CI-enforced 100%-matched Android 14 ART Baseline Profile (`tools/verify_baseline_profile.py`).
-- **11-Domain Modular Architecture + Thin Coordinators**: Cleanly separated into `motion/`, `glass/`, `icons/`, `wallpaper/`, `home/`, `settings/`, `platform/`, `cards/`, `library/`, `core/`, and `transfer/` (`MainActivity` ~610 LOC, `LauncherSettingsActivity` ~280 LOC) while preserving all AndroidManifest entrypoints and `RustCore` JNI signatures in root `com.gathin.tvhome`.
+- **11-Domain Modular Architecture + Single-Source Cross-Cutting Core**:
+  - `platform/AppLaunchRouter`: Single launch gateway unifying `AppPinLock`, `LaunchActions` overrides, `LaunchMotion` transitions, `LastOpened` history, and failure HUD feedback across tiles, App Library, top bar, remote hotkeys, Open-on-Start, and `market://launch`.
+  - `glass/GlassOverlays` (`GlassHud` + `GlassPopupMenu` + 2-tier `DIM` tokens + ref-counted desktop depth pushback): Zero-permission obsidian glass pill HUD replacing system Toasts (with background Service fallback) and unified liquid-glass popups.
+  - `core/AtomicFiles` + centralized `Config.KEY_*` constants + lightweight zero-Drawable `library/AppCatalog` + unified `motion/MotionFeedback` (confirm-key anti-bleed, boundary edge-bump, sound effects).
+  - Thin orchestrators (`MainActivity` ~610 LOC, `LauncherSettingsActivity` ~280 LOC) preserving all AndroidManifest entrypoints and `RustCore` JNI signatures in root `com.gathin.tvhome`.
 - **Linear-RGB Optical Color & Global Motion Engine (`glass/` + `motion/`)**:
   - `ColorEngine`: 5 KiB static IEC 61966-2-1 sRGB ↔ Linear-RGB LUT (0 float ops, 0 heap allocs per frame) so complementary hue glides (e.g. red ↔ cyan) stay physically luminous without midpoint greying.
   - `MotionEngine`: Hardware refresh-rate adaptive physics (`DisplayRefreshProfile`: `LOW_30HZ` / `STANDARD_60HZ` / `HIGH_120HZ` synced on launch & AFR resume), harmonic spring lock, and zero-`.withLayer()` `MotionTransitions` with zero hardcoded durations outside `motion/`.
