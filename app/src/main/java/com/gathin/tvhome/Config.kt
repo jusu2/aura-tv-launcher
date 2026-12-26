@@ -128,6 +128,7 @@ internal data class Config(
     val cardCornerRadius: Int = DEFAULT_CARD_RADIUS,
     val cardSpacing: Int = DEFAULT_CARD_SPACING,
     val cardFocusScale: Float = DEFAULT_CARD_FOCUS_SCALE,
+    val iconStyle: Int = DEFAULT_ICON_STYLE,
     val wallpaperSource: String = UniversalWallpaperEngine.SOURCE_NONE
 ) {
     /** Clamps numeric bounds and normalizes dependent flags. */
@@ -161,12 +162,14 @@ internal data class Config(
         const val KEY_CARD_RADIUS = "card_corner_radius"
         const val KEY_CARD_SPACING = "card_spacing_dp"
         const val KEY_CARD_FOCUS_SCALE = "card_focus_scale"
-        const val DEFAULT_CARD_RADIUS = 58
+        const val KEY_ICON_STYLE = "global_icon_style"
+        const val DEFAULT_CARD_RADIUS = 44
         const val DEFAULT_CARD_SPACING = 35
         const val DEFAULT_CARD_FOCUS_SCALE = 1.08f
-        const val CARD_RADIUS_SCALE = 0.24f
+        const val DEFAULT_ICON_STYLE = AppCustomizationManager.STYLE_LIQUID_GLASS
+        const val CARD_RADIUS_SCALE = 0.50f
 
-        /** Single source of truth: maps 0..100 slider preference into golden 16:9 frame radius (0..24 dp). */
+        /** Single source of truth: maps 0..100 slider preference linearly into 0..50 dp (squircle through full pill capsule). */
         fun cardCornerRadiusDp(sliderValue: Int): Int = Math.round(sliderValue.coerceIn(0, 100) * CARD_RADIUS_SCALE)
         const val GLOW_RADIAL = "radial"
         const val GLOW_HORIZON = "horizon"
@@ -425,6 +428,7 @@ internal data class Config(
                 cardCornerRadius = choices.getInt(KEY_CARD_RADIUS, DEFAULT_CARD_RADIUS),
                 cardSpacing = if (rawSpacing in 1..24) Math.round(rawSpacing / 0.4f) else rawSpacing,
                 cardFocusScale = choices.getFloat(KEY_CARD_FOCUS_SCALE, DEFAULT_CARD_FOCUS_SCALE),
+                iconStyle = choices.getInt(KEY_ICON_STYLE, DEFAULT_ICON_STYLE),
                 wallpaperSource = source
             ).normalized().also {
                 if (allowExternalStorage) {

@@ -727,32 +727,27 @@ object HeroArt {
 }
 
 /**
- * Zero-allocation optical tile foreground:
- * 1. Luminance Hierarchy veil: gently dims unfocused tiles (~15% cool scrim) so harsh white banners
- *    recede while the focused tile blooms to 100% full dynamic range.
- * 2. Jewel-cut inner Fresnel hairline bevel unified across dark and light banners.
+ * Zero-allocation jewel-cut inner Fresnel hairline bevel for app tiles.
+ * Never washes bright artwork in grey; instead elevates focus clarity through subtle top-rim luminance.
  */
 internal class TileRimDrawable(private val density: Float, private var cornerRadiusDp: Int) : Drawable() {
-    private val strokeW = 0.85f * density
+    private val strokeW = 0.9f * density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = strokeW
     }
-    private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rect = RectF()
-    private val fillRect = RectF()
-    private var radiusPx = 14f * density
-    private var fillRadiusPx = 14f * density
+    private var radiusPx = 22f * density
     private var rimAlpha = 255
     private var focusAmount = 0f
+    private var accentArgb = 0
 
     fun setCornerRadiusDp(dp: Int) {
         if (cornerRadiusDp == dp) return
         cornerRadiusDp = dp
         val b = bounds
         if (!b.isEmpty) {
-            fillRadiusPx = AppAdapter.cornerRadius(b.width(), density, cornerRadiusDp)
-            radiusPx = maxOf(0f, fillRadiusPx - strokeW * 0.5f)
+            radiusPx = maxOf(0f, AppAdapter.cornerRadius(b.width(), density, cornerRadiusDp) - strokeW * 0.5f)
             invalidateSelf()
         }
     }
@@ -764,29 +759,39 @@ internal class TileRimDrawable(private val density: Float, private var cornerRad
         invalidateSelf()
     }
 
-    override fun onBoundsChange(bounds: Rect) {
-        val half = strokeW * 0.5f
-        fillRect.set(bounds)
-        rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
-        fillRadiusPx = AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp)
-        radiusPx = maxOf(0f, fillRadiusPx - half)
+    fun setAccentTint(argb: Int) {
+        val rgb = argb and 0x00FFFFFF
+        if (accentArgb == rgb) return
+        accentArgb = rgb
+        rebuildShader()
+        invalidateSelf()
+    }
+
+    private fun rebuildShader() {
+        if (rect.height() <= 0f) return
+        val baseColors = OpticalGlass.fresnelColors(0x5A, 0x1A, 0x08, 0x20)
+        val colors = if (accentArgb == 0) baseColors else intArrayOf(
+            OpticalGlass.blendAmbient(baseColors[0], accentArgb, 0.35f),
+            OpticalGlass.blendAmbient(baseColors[1], accentArgb, 0.40f),
+            baseColors[2],
+            OpticalGlass.blendAmbient(baseColors[3], accentArgb, 0.30f)
+        )
         paint.shader = LinearGradient(
             0f, rect.top, 0f, maxOf(rect.top + 1f, rect.bottom),
-            OpticalGlass.fresnelColors(0x4E, 0x18, 0x08, 0x1C),
-            OpticalGlass.FRESNEL_STOPS,
-            Shader.TileMode.CLAMP
+            colors, OpticalGlass.FRESNEL_STOPS, Shader.TileMode.CLAMP
         )
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        val half = strokeW * 0.5f
+        rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+        radiusPx = maxOf(0f, AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp) - half)
+        rebuildShader()
     }
 
     override fun draw(canvas: Canvas) {
         if (rimAlpha <= 0 || rect.width() <= 0f || rect.height() <= 0f) return
-        // Unfocused luminance dimming: ~15% cool obsidian veil at rest, smoothly clearing to 0% on focus.
-        val veilAlpha = Math.round(38f * (1f - focusAmount) * (rimAlpha / 255f))
-        if (veilAlpha > 1) {
-            veilPaint.color = (veilAlpha shl 24) or 0x060910
-            canvas.drawRoundRect(fillRect, fillRadiusPx, fillRadiusPx, veilPaint)
-        }
-        paint.alpha = Math.round(rimAlpha * (0.72f + 0.28f * focusAmount))
+        paint.alpha = Math.round(rimAlpha * (0.62f + 0.38f * focusAmount))
         canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
     }
 

@@ -691,6 +691,13 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             dockDecoration?.setCardCornerRadius(rDp)
             if (::adapter.isInitialized) adapter.setCardCornerRadius(rDp)
         }
+        if (prefs.contains(Config.KEY_ICON_STYLE) && ::adapter.isInitialized) {
+            val st = prefs.getInt(Config.KEY_ICON_STYLE, cfg.iconStyle)
+            if (st != adapter.currentGlobalIconStyle()) {
+                adapter.setGlobalIconStyle(st)
+                reloadApps(false)
+            }
+        }
         val seq = ++ui.liveSettingsSeq
         val app = applicationContext
         AppExecutors.io().execute {
@@ -732,6 +739,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             focusHighlight.setCornerRadius(rDp)
             dockDecoration?.setCardCornerRadius(rDp)
             adapter.setCardCornerRadius(rDp)
+        }
+        if (diff.iconStyleChanged) {
+            adapter.setGlobalIconStyle(nextCfg.iconStyle)
+            reloadApps(false)
         }
         if (diff.wallpaperChanged) wallpaperPlayer.reloadConfig(nextCfg, sourceChanged)
     }

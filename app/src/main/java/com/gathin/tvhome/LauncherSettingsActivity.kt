@@ -56,6 +56,7 @@ class LauncherSettingsActivity : Activity() {
     private var appearanceBound = false
     private val columnChoices = arrayOfNulls<TextView>(4)
     private val rowChoices = arrayOfNulls<TextView>(4)
+    private val iconStyleChoices = arrayOfNulls<TextView>(4)
     private lateinit var dockTransparencyValue: TextView
     private lateinit var dockTransparencyTrack: InlineStepperTrackView
     private lateinit var cardCornerRadiusValue: TextView
@@ -107,6 +108,7 @@ class LauncherSettingsActivity : Activity() {
     private var cardCornerRadius = 0
     private var cardSpacing = 0
     private var cardFocusScale = 1f
+    private var iconStyle = Config.DEFAULT_ICON_STYLE
     private var cachedHiddenAppCount = -1
     private var closing = false
 
@@ -157,6 +159,7 @@ class LauncherSettingsActivity : Activity() {
         cardCornerRadius = c.cardCornerRadius
         cardSpacing = c.cardSpacing
         cardFocusScale = c.cardFocusScale
+        iconStyle = c.iconStyle
     }
 
     private fun bindRootAndLazyPages(config: Config) {
@@ -218,8 +221,20 @@ class LauncherSettingsActivity : Activity() {
             columnChoices, 4, "columns", { columns }) { columns = it }
         bindChoiceButtons(page, intArrayOf(R.id.rows0, R.id.rows1, R.id.rows2, R.id.rows3),
             rowChoices, 0, Config.ROWS_BELOW_DOCK_KEY, { rowsBelowDock }) { rowsBelowDock = it }
+        intArrayOf(R.id.iconStyleGlass, R.id.iconStylePlate, R.id.iconStyleBanner, R.id.iconStyleMinimal).forEachIndexed { i, id ->
+            val styleVal = ICON_STYLE_VALUES[i]
+            iconStyleChoices[i] = page.findViewById<TextView>(id).apply {
+                setOnClickListener {
+                    if (iconStyle != styleVal) {
+                        iconStyle = styleVal
+                        choices.edit().putInt(Config.KEY_ICON_STYLE, styleVal).apply()
+                        changed(true); refresh(true)
+                    }
+                }
+            }
+        }
         if (resources.getBoolean(R.bool.rtl_app_grid)) {
-            reverseRow(columnChoices); reverseRow(rowChoices)
+            reverseRow(columnChoices); reverseRow(rowChoices); reverseRow(iconStyleChoices)
         }
 
         dockTransparencyValue = page.findViewById(R.id.dockTransparencyValue)
@@ -264,7 +279,7 @@ class LauncherSettingsActivity : Activity() {
             }, ::showCardSpacingPicker)
 
         refreshAppearance(false)
-        return dockRow
+        return iconStyleChoices[0] ?: dockRow
     }
 
     private fun bindChoiceButtons(
@@ -727,6 +742,7 @@ class LauncherSettingsActivity : Activity() {
     private fun refreshAppearance(anim: Boolean) {
         columnChoices.forEachIndexed { i, v -> v?.isSelected = columns == i + 4 }
         rowChoices.forEachIndexed { i, v -> v?.isSelected = rowsBelowDock == i }
+        iconStyleChoices.forEachIndexed { i, v -> v?.isSelected = iconStyle == ICON_STYLE_VALUES[i] }
 
         val transparency = 100 - dockOpacity
         dockTransparencyValue.text = getString(R.string.drawer_percent_fmt, transparency)
@@ -863,7 +879,7 @@ class LauncherSettingsActivity : Activity() {
     private fun showCardCornerRadiusPicker() = SliderDialogHelper.showDpOrScale(
         this, getString(R.string.card_corner_radius_slider_title), cardCornerRadius,
         getString(R.string.slider_prefix_radius), Config.CARD_RADIUS_SCALE, "dp",
-        intArrayOf(0, 25, 45, 58, 85),
+        intArrayOf(0, 20, 36, 50, 88),
         arrayOf(getString(R.string.preset_radius_0), getString(R.string.preset_radius_20),
             getString(R.string.preset_radius_35), getString(R.string.preset_radius_50), getString(R.string.preset_radius_80))
     ) { progress ->
@@ -935,6 +951,12 @@ class LauncherSettingsActivity : Activity() {
 
     companion object {
         const val EXTRA_REORDER = "com.gathin.tvhome.extra.REORDER_FROM_SETTINGS"
+        private val ICON_STYLE_VALUES = intArrayOf(
+            AppCustomizationManager.STYLE_LIQUID_GLASS,
+            AppCustomizationManager.STYLE_BRAND_PLATE,
+            AppCustomizationManager.STYLE_BANNER_16_9,
+            AppCustomizationManager.STYLE_MINIMAL_ICON
+        )
         private val CHOICE_KEYS = arrayOf(
             "columns", Config.ROWS_BELOW_DOCK_KEY, "animations", "advanced_effects",
             Config.WALLPAPER_CHOICE_KEY, Config.DOCK_OPACITY_KEY, UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE,

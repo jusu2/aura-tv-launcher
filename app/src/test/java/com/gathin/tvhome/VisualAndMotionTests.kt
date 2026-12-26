@@ -157,14 +157,46 @@ class MotionTest {
         assertEquals(Motion.FOCUS_DAMPING, Motion.HIGHLIGHT_OVERSHOOT_DAMPING_ADV, 0.001f)
     }
 
-    @Test fun cardCornerRadiusMapsToGoldenTvFrameRatio() {
+    @Test fun cardCornerRadiusMapsFullRangeIncludingCapsules() {
         assertEquals(0, Config.cardCornerRadiusDp(0))
-        assertEquals(14, Config.cardCornerRadiusDp(Config.DEFAULT_CARD_RADIUS))
-        assertEquals(24, Config.cardCornerRadiusDp(100))
-        assertEquals(24, Config.cardCornerRadiusDp(150))
-        // Even large dp requests stay capped to architectural 16:9 frame ratio (~24% of height), never pill capsules.
+        assertEquals(22, Config.cardCornerRadiusDp(Config.DEFAULT_CARD_RADIUS))
+        assertEquals(50, Config.cardCornerRadiusDp(100))
+        assertEquals(50, Config.cardCornerRadiusDp(150))
+        // Natural geometric cap: half the tile height gives a true smooth pill capsule at 100%.
         val tileW = 360
-        assertTrue(AppAdapter.cornerRadius(tileW, 2f, 40) <= tileW * 0.135f + 0.01f)
+        val tileH = AppAdapter.tileHeightPx(tileW)
+        assertEquals(tileH * 0.5f, AppAdapter.cornerRadius(tileW, 2f, 80), 0.01f)
+    }
+
+    @Test fun tileArtworkEngineResolvesStylesAndScales() {
+        assertEquals(
+            com.gathin.tvhome.icons.TileArtworkEngine.STYLE_LIQUID_GLASS,
+            com.gathin.tvhome.icons.TileArtworkEngine.resolveStyle(
+                com.gathin.tvhome.icons.TileArtworkEngine.STYLE_LIQUID_GLASS,
+                AppCustomizationManager.STYLE_DEFAULT,
+                false
+            )
+        )
+        assertEquals(
+            com.gathin.tvhome.icons.TileArtworkEngine.STYLE_BANNER_16_9,
+            com.gathin.tvhome.icons.TileArtworkEngine.resolveStyle(
+                com.gathin.tvhome.icons.TileArtworkEngine.STYLE_LIQUID_GLASS,
+                AppCustomizationManager.STYLE_BANNER_16_9,
+                false
+            )
+        )
+        assertTrue(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_LIQUID_GLASS))
+        assertTrue(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_BRAND_PLATE))
+        assertTrue(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_MINIMAL_ICON))
+        assertFalse(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_BANNER_16_9))
+        assertTrue(
+            com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 118) >
+                com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 100)
+        )
+        assertTrue(
+            com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 100) >
+                com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 85)
+        )
     }
 
     @Test fun edgeBumpAndSpatialDepthMathAreSignedAndBounded() {

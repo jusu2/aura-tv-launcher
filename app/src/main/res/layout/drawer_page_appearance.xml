@@ -28,105 +28,35 @@
 
         <TextView
             style="@style/DrawerSectionLabel"
-            android:text="@string/drawer_sec_grid" />
-
-        <!-- Columns Segmented Control -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/drawer_row_bg"
-            android:padding="12dp"
-            android:layout_marginBottom="8dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/columns_label"
-                android:textColor="@color/glass_text"
-                android:textSize="14sp" />
-
-            <LinearLayout
-                android:id="@+id/columnsRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/columns4" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="4" />
-                <TextView android:id="@+id/columns5" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="5" />
-                <TextView android:id="@+id/columns6" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="6" />
-                <TextView android:id="@+id/columns7" style="@style/DrawerSegmentButton" android:text="7" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Rows Below Dock Segmented Control -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/drawer_row_bg"
-            android:padding="12dp"
-            android:layout_marginBottom="4dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/rows_below_dock_label"
-                android:textColor="@color/glass_text"
-                android:textSize="14sp" />
-
-            <LinearLayout
-                android:id="@+id/rowsRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/rows0" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="0" />
-                <TextView android:id="@+id/rows1" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="1" />
-                <TextView android:id="@+id/rows2" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="2" />
-                <TextView android:id="@+id/rows3" style="@style/DrawerSegmentButton" android:text="3" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <TextView
-            style="@style/DrawerSectionLabel"
             android:text="@string/drawer_sec_glass_cards" />
 
-        <!-- Inline Stepper: Dock Transparency -->
+        <!-- Global Icon Style Segmented Control (hero top position with instant live preview) -->
         <LinearLayout
-            android:id="@+id/dockTransparencyChoice"
-            style="@style/DrawerStepperRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/drawer_row_bg"
+            android:padding="12dp"
             android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/global_icon_style_label"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+
             <LinearLayout
+                android:id="@+id/iconStyleRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/drawer_dock_transparency_short"
-                    android:textColor="@color/glass_text"
-                    android:textSize="14sp" />
-                <TextView
-                    android:id="@+id/dockTransparencyValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:paddingTop="2dp"
-                    android:paddingBottom="2dp"
-                    android:background="@drawable/drawer_pill_bg"
-                    android:textColor="@color/glass_accent"
-                    android:fontFeatureSettings="tnum"
-                    android:textSize="12sp" />
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/iconStyleGlass" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:textSize="12sp" android:text="@string/global_style_glass_short" />
+                <TextView android:id="@+id/iconStylePlate" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:textSize="12sp" android:text="@string/global_style_plate_short" />
+                <TextView android:id="@+id/iconStyleBanner" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:textSize="12sp" android:text="@string/global_style_banner_short" />
+                <TextView android:id="@+id/iconStyleMinimal" style="@style/DrawerSegmentButton" android:textSize="12sp" android:text="@string/global_style_minimal_short" />
             </LinearLayout>
-            <com.gathin.tvhome.InlineStepperTrackView
-                android:id="@+id/dockTransparencyTrack"
-                android:layout_width="match_parent"
-                android:layout_height="16dp"
-                android:layout_marginTop="7dp" />
         </LinearLayout>
 
         <!-- Inline Stepper: Card Corner Radius -->
@@ -166,10 +96,48 @@
                 android:layout_marginTop="7dp" />
         </LinearLayout>
 
+        <!-- Inline Stepper: Dock Transparency -->
+        <LinearLayout
+            android:id="@+id/dockTransparencyChoice"
+            style="@style/DrawerStepperRow"
+            android:layout_marginBottom="8dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/drawer_dock_transparency_short"
+                    android:textColor="@color/glass_text"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/dockTransparencyValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/drawer_pill_bg"
+                    android:textColor="@color/glass_accent"
+                    android:fontFeatureSettings="tnum"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <com.gathin.tvhome.InlineStepperTrackView
+                android:id="@+id/dockTransparencyTrack"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:layout_marginTop="7dp" />
+        </LinearLayout>
+
         <!-- Inline Stepper: Card Spacing -->
         <LinearLayout
             android:id="@+id/cardSpacingChoice"
-            style="@style/DrawerStepperRow">
+            style="@style/DrawerStepperRow"
+            android:layout_marginBottom="4dp">
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -200,6 +168,67 @@
                 android:layout_width="match_parent"
                 android:layout_height="16dp"
                 android:layout_marginTop="7dp" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/DrawerSectionLabel"
+            android:text="@string/drawer_sec_grid" />
+
+        <!-- Columns Segmented Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/drawer_row_bg"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/columns_label"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/columnsRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/columns4" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="4" />
+                <TextView android:id="@+id/columns5" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="5" />
+                <TextView android:id="@+id/columns6" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="6" />
+                <TextView android:id="@+id/columns7" style="@style/DrawerSegmentButton" android:text="7" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Rows Below Dock Segmented Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/drawer_row_bg"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/rows_below_dock_label"
+                android:textColor="@color/glass_text"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/rowsRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/rows0" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="0" />
+                <TextView android:id="@+id/rows1" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="1" />
+                <TextView android:id="@+id/rows2" style="@style/DrawerSegmentButton" android:layout_marginEnd="6dp" android:text="2" />
+                <TextView android:id="@+id/rows3" style="@style/DrawerSegmentButton" android:text="3" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

@@ -30,6 +30,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.icons.TileArtworkEngine
 import com.gathin.tvhome.library.AppPinLock
 
 /**
@@ -63,6 +64,8 @@ open class AppAdapter internal constructor(
         var icon: Drawable?
         var artworkSource: ResolveInfo? = null
         var artworkStyle: Int = 0
+        var effectiveStyle: Int = TileArtworkEngine.STYLE_LIQUID_GLASS
+        var iconScale: Int = TileArtworkEngine.ICON_SCALE_STANDARD
         var artworkState = ArtworkLoadState(true)
         var fixedAccent: Int
         val name: String
@@ -120,6 +123,7 @@ open class AppAdapter internal constructor(
     private val appLabels = cfg.appLabels
     private val appBanners = cfg.appBanners
     private val uniformTiles = cfg.uniformTiles
+    private var globalIconStyle = cfg.iconStyle
     private var cardCornerRadius = Config.cardCornerRadiusDp(cfg.cardCornerRadius)
     private val cardSpacing = cfg.cardSpacing
     private val cardFocusScale = cfg.cardFocusScale
@@ -222,6 +226,13 @@ open class AppAdapter internal constructor(
         }
     }
 
+    fun setGlobalIconStyle(style: Int) {
+        globalIconStyle = style
+    }
+
+    fun currentCardCornerRadiusDp(): Int = cardCornerRadius
+    fun currentGlobalIconStyle(): Int = globalIconStyle
+
     fun prepare(cards: List<Cards.Card>, leanback: List<ResolveInfo>): Snapshot {
         val pm = ctx.packageManager
         val found = ArrayList(leanback)
@@ -254,7 +265,11 @@ open class AppAdapter internal constructor(
             val customAccent = custMgr.getCustomAccent(pkg)
             val entry = if (card != null) Entry(Entry.CARD, label, component, null, null, card.caption, if (customAccent != 0) customAccent else card.accent)
             else Entry(Entry.APP, label, component, null, null, null, customAccent)
-            entry.artworkSource = ri; entry.artworkStyle = custMgr.getDisplayStyle(pkg); entry.artworkState = ArtworkLoadState(false)
+            entry.artworkSource = ri
+            entry.artworkStyle = custMgr.getDisplayStyle(pkg)
+            entry.effectiveStyle = TileArtworkEngine.resolveStyle(globalIconStyle, entry.artworkStyle, uniformTiles)
+            entry.iconScale = custMgr.getIconScale(pkg)
+            entry.artworkState = ArtworkLoadState(false)
             fresh.add(entry)
         }
         if (showHomeSettings && pm.resolveActivity(Intent(Settings.ACTION_HOME_SETTINGS), 0) != null) {
@@ -342,26 +357,42 @@ open class AppAdapter internal constructor(
                 return@execute
             }
             var banner: Drawable? = null; var icon: Drawable? = null
-            var color = entry.fixedAccent; var plate: IntArray? = null
+            var color = entry.fixedAccent; var surface: Drawable? = null
             try {
                 val pm = ctx.packageManager
+                val effStyle = entry.effectiveStyle
+                val iconFirst = TileArtworkEngine.usesIconComposition(effStyle) && entry.kind != Entry.CARD
                 val bannerMax = ArtworkBudget.bannerBounds(tileTargetW, tileTargetH, cardFocusScale)
                 val iconMax = ArtworkBudget.iconBound(tileTargetH, cardFocusScale)
                 val custom = AppCustomizationManager.getInstance(ctx).getCustomDrawable(entry.pkg, bannerMax[0], bannerMax[1])
-                val forceIcon = (uniformTiles || entry.artworkStyle == AppCustomizationManager.STYLE_ADAPTIVE_ICON) && entry.kind != Entry.CARD
+
                 if (custom != null) {
-                    if (entry.artworkStyle != AppCustomizationManager.STYLE_ADAPTIVE_ICON) banner = custom
-                } else if (!forceIcon) {
+                    if (!iconFirst) banner = custom
+                    else icon = TileArtworkEngine.shapeCuratedIcon(ctx.resources, custom, iconMax)
+                } else if (!iconFirst) {
                     banner = bundledBanner(appBanners[entry.pkg]) ?: entry.artworkSource?.let { loadBanner(pm, it) }
                     banner = ArtworkBudget.capBitmapDrawable(ctx.resources, banner, bannerMax[0], bannerMax[1])
                 }
+
                 if (banner == null) {
-                    icon = ArtworkBudget.capBitmapDrawable(ctx.resources, custom ?: entry.artworkSource?.loadIcon(pm), iconMax, iconMax)
+                    val rawIcon = custom ?: entry.artworkSource?.let {
+                        TileArtworkEngine.loadHighResIcon(pm, it, ctx.resources.displayMetrics.densityDpi)
+                    }
+                    icon = TileArtworkEngine.shapeCuratedIcon(ctx.resources, rawIcon, iconMax)
+                        ?: ArtworkBudget.capBitmapDrawable(ctx.resources, rawIcon, iconMax, iconMax)
                 }
-                if (color == 0) color = if (uniformTiles && banner == null) ColorEngine.extractDominantColor(icon)
-                else ColorEngine.extractVividColor(banner ?: icon)
-                if ((uniformTiles || entry.artworkStyle == AppCustomizationManager.STYLE_ADAPTIVE_ICON) && banner == null) {
-                    plate = ColorEngine.buildTileBackdrop(icon, color, ICON_SHARE)
+
+                if (color == 0) {
+                    color = if (banner != null) ColorEngine.extractVividColor(banner)
+                    else ColorEngine.extractVividColor(icon).takeIf { it != ColorEngine.DEFAULT_BANNER_FALLBACK }
+                        ?: ColorEngine.extractDominantColor(icon)
+                }
+
+                if (banner == null) {
+                    val surfaceStyle = if (effStyle == TileArtworkEngine.STYLE_BANNER_16_9) {
+                        TileArtworkEngine.STYLE_BRAND_PLATE
+                    } else effStyle
+                    surface = TileArtworkEngine.buildCardSurface(surfaceStyle, color, ctx.resources.displayMetrics.density)
                 }
             } catch (e: Throwable) {
                 if (e is Error && e !is OutOfMemoryError) throw e
@@ -372,7 +403,8 @@ open class AppAdapter internal constructor(
                 val pos = items.indexOf(entry)
                 if (pos < 0) return@post
                 entry.banner = banner; entry.icon = icon; entry.ambient = color
-                entry.backdrop = plate; entry.backdropDrawable = null; entry.artworkSource = null; entry.artworkState.completed()
+                entry.backdrop = null; entry.backdropDrawable = surface
+                entry.artworkSource = null; entry.artworkState.completed()
                 notifyItemChanged(pos, ARTWORK_CHANGED)
                 listener.onTileArtworkLoaded(pos)
             }
@@ -515,30 +547,40 @@ open class AppAdapter internal constructor(
     }
 
     private fun bindArtwork(h: Holder, e: Entry) {
-        val customStyle = e.artworkStyle
-        if (customStyle == AppCustomizationManager.STYLE_GLASS_TRANSPARENT) {
-            h.card.setBackgroundColor(0x18FFFFFF)
-        } else {
+        val effStyle = e.effectiveStyle
+        val isMinimal = effStyle == TileArtworkEngine.STYLE_MINIMAL_ICON && e.banner == null
+        h.tileRim.alpha = if (isMinimal) 96 else 255
+        h.tileRim.setAccentTint(if (e.fixedAccent != 0) e.fixedAccent else e.ambient)
+
+        if (e.banner != null && effStyle == TileArtworkEngine.STYLE_BANNER_16_9) {
             @Suppress("DEPRECATION")
-            h.card.background = if (e.banner != null && e.banner!!.opacity == PixelFormat.OPAQUE) null else h.cardBackground
-            if ((uniformTiles || customStyle == AppCustomizationManager.STYLE_ADAPTIVE_ICON) && e.banner == null) {
-                if (e.backdropDrawable == null) {
-                    val colors = e.backdrop ?: ColorEngine.buildTileBackdrop(e.icon, if (e.ambient != 0) e.ambient else 0xFF444444.toInt(), ICON_SHARE)
-                    e.backdropDrawable = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
-                    e.backdrop = null
-                }
-                h.card.background = e.backdropDrawable
-            }
-        }
-        if (e.banner != null) {
+            h.card.background = if (e.banner!!.opacity == PixelFormat.OPAQUE) null else h.cardBackground
             h.banner.setImageDrawable(e.banner); h.banner.visibility = View.VISIBLE
             h.icon.visibility = View.GONE; h.label.visibility = View.GONE
-        } else {
-            h.banner.setImageDrawable(null); h.banner.visibility = View.GONE
-            h.icon.setImageDrawable(e.icon ?: fallbackIcon); h.icon.visibility = View.VISIBLE
-            h.label.text = e.label
-            h.label.visibility = if (uniformTiles || customStyle == AppCustomizationManager.STYLE_ADAPTIVE_ICON) View.GONE else View.VISIBLE
+            return
         }
+
+        val surfaceStyle = if (effStyle == TileArtworkEngine.STYLE_BANNER_16_9) TileArtworkEngine.STYLE_BRAND_PLATE else effStyle
+        val surface = e.backdropDrawable ?: TileArtworkEngine.buildCardSurface(
+            surfaceStyle,
+            if (e.fixedAccent != 0) e.fixedAccent else e.ambient,
+            ctx.resources.displayMetrics.density
+        ).also { e.backdropDrawable = it }
+        h.card.background = surface ?: h.cardBackground
+
+        h.banner.setImageDrawable(null); h.banner.visibility = View.GONE
+        val cardH = h.card.layoutParams.height.takeIf { it > 0 } ?: tileTargetH.takeIf { it > 0 }
+            ?: Math.round(DESIGN_H_DP * ctx.resources.displayMetrics.density)
+        val iconPx = TileArtworkEngine.iconBoxSizePx(cardH, e.iconScale)
+        (h.icon.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (lp.width != iconPx || lp.height != iconPx || lp.bottomMargin != 0 || lp.gravity != android.view.Gravity.CENTER) {
+                lp.width = iconPx; lp.height = iconPx; lp.bottomMargin = 0; lp.gravity = android.view.Gravity.CENTER
+                h.icon.layoutParams = lp
+            }
+        }
+        h.icon.setImageDrawable(e.icon ?: fallbackIcon)
+        h.icon.visibility = View.VISIBLE
+        h.label.visibility = View.GONE
     }
 
     override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
@@ -787,7 +829,9 @@ open class AppAdapter internal constructor(
             for (e in next) {
                 if (e.kind == Entry.EMPTY || e.artworkState.ready()) continue
                 val old = byKey[e.key] ?: continue
-                if (old.kind == e.kind && old.artworkStyle == e.artworkStyle && old.fixedAccent == e.fixedAccent) {
+                if (old.kind == e.kind && old.artworkStyle == e.artworkStyle && old.effectiveStyle == e.effectiveStyle
+                    && old.fixedAccent == e.fixedAccent && old.iconScale == e.iconScale
+                ) {
                     e.banner = old.banner; e.icon = old.icon; e.ambient = old.ambient
                     e.backdrop = old.backdrop; e.backdropDrawable = old.backdropDrawable
                     e.artworkState = ArtworkLoadState(true)
@@ -797,14 +841,15 @@ open class AppAdapter internal constructor(
 
         fun sameTileContent(a: Entry, b: Entry): Boolean =
             a.kind == b.kind && a.label == b.label && a.name == b.name && a.artworkStyle == b.artworkStyle
+                && a.effectiveStyle == b.effectiveStyle && a.iconScale == b.iconScale
                 && a.fixedAccent == b.fixedAccent && a.ambient == b.ambient && a.banner === b.banner && a.icon === b.icon
 
         fun isBannerShaped(width: Int, height: Int): Boolean = width <= 0 || height <= 0 || width >= height * 1.4f
 
-        fun cornerRadius(tileWidthPx: Int, density: Float, cornerRadiusDp: Int = 14): Float {
+        fun cornerRadius(tileWidthPx: Int, density: Float, cornerRadiusDp: Int = 22): Float {
             val scaled = cornerRadiusDp.coerceAtLeast(0) * density * minOf(1f, tileWidthPx / (DESIGN_W_DP * density))
-            // Cap at 13.5% of 16:9 width (~24% of height) so tiles stay architectural frames, never pill capsules.
-            return if (tileWidthPx > 0) minOf(scaled, tileWidthPx * 0.135f) else scaled
+            // Natural geometric cap: half the tile height gives a true smooth pill capsule at 100%.
+            return if (tileWidthPx > 0) minOf(scaled, tileHeightPx(tileWidthPx) * 0.5f) else scaled
         }
 
         private fun setArtworkInterest(holder: Holder, interested: Boolean) {
