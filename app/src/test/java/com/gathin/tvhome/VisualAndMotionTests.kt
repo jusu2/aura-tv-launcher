@@ -152,6 +152,19 @@ class MotionTest {
         assertEquals(Motion.HIGHLIGHT_OVERSHOOT_DAMPING_ADV, Motion.highlightDamping(true, true), 0.001f)
         assertTrue(Motion.SHEEN_SWEEP_MS > 0 && Motion.SHEEN_SWEEP_MS <= 400)
         assertTrue(Motion.DOCK_LIGHT_STIFFNESS > 0f && Motion.TILE_TILT_DAMPING > 0f)
+        // Harmonic spring lock: focused tile scale/lift & focus bezel share identical natural frequency.
+        assertEquals(Motion.FOCUS_STIFFNESS, Motion.HIGHLIGHT_OVERSHOOT_STIFFNESS_ADV, 0.01f)
+        assertEquals(Motion.FOCUS_DAMPING, Motion.HIGHLIGHT_OVERSHOOT_DAMPING_ADV, 0.001f)
+    }
+
+    @Test fun cardCornerRadiusMapsToGoldenTvFrameRatio() {
+        assertEquals(0, Config.cardCornerRadiusDp(0))
+        assertEquals(14, Config.cardCornerRadiusDp(Config.DEFAULT_CARD_RADIUS))
+        assertEquals(24, Config.cardCornerRadiusDp(100))
+        assertEquals(24, Config.cardCornerRadiusDp(150))
+        // Even large dp requests stay capped to architectural 16:9 frame ratio (~24% of height), never pill capsules.
+        val tileW = 360
+        assertTrue(AppAdapter.cornerRadius(tileW, 2f, 40) <= tileW * 0.135f + 0.01f)
     }
 
     @Test fun edgeBumpAndSpatialDepthMathAreSignedAndBounded() {

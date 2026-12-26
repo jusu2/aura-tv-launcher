@@ -63,12 +63,12 @@
         android:clipChildren="false"
         android:clipToPadding="false">
 
-    <!-- Top shelf: the focused dock app's name, positioned above the dock in code. -->
+    <!-- Top shelf: the focused dock app's name, aligned to the 56dp Swiss grid left keyline. -->
     <LinearLayout
         android:id="@+id/hero"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="68dp"
+        android:layout_marginStart="56dp"
         android:orientation="vertical"
         android:alpha="0">
 
@@ -158,6 +158,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
+                    android:gravity="center_vertical"
                     android:baselineAligned="false">
 
                     <com.gathin.tvhome.SculptedClock
@@ -167,10 +168,10 @@
                         android:format12Hour="h:mm"
                         android:format24Hour="HH:mm"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="88sp"
+                        android:textSize="80sp"
                         android:fontFamily="@string/font_ui_medium"
                         android:fontFeatureSettings="tnum"
-                        android:letterSpacing="-0.035"
+                        android:letterSpacing="-0.03"
                         android:includeFontPadding="false"
                         android:singleLine="true"
                         android:textDirection="ltr" />
@@ -181,11 +182,11 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:layout_gravity="bottom"
-                        android:layout_marginBottom="8dp"
+                        android:layout_marginBottom="10dp"
                         android:format12Hour="a"
                         android:format24Hour=""
-                        android:textColor="#B3FFFFFF"
-                        android:textSize="15sp"
+                        android:textColor="#A8FFFFFF"
+                        android:textSize="14sp"
                         android:fontFamily="@string/font_ui_medium"
                         android:letterSpacing="0.08"
                         android:textAllCaps="true" />
@@ -193,19 +194,17 @@
                     <View
                         android:id="@+id/clockDivider"
                         android:layout_width="1dp"
-                        android:layout_height="26dp"
-                        android:layout_gravity="bottom"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:layout_marginBottom="41dp"
-                        android:background="#33FFFFFF" />
+                        android:layout_height="28dp"
+                        android:layout_gravity="center_vertical"
+                        android:layout_marginStart="18dp"
+                        android:layout_marginEnd="18dp"
+                        android:background="#3DFFFFFF" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_weight="1"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="bottom"
-                        android:layout_marginBottom="38dp"
+                        android:layout_gravity="center_vertical"
                         android:orientation="vertical">
 
                         <TextClock
@@ -215,14 +214,14 @@
                             android:layout_height="wrap_content"
                             android:singleLine="@bool/date_single_line"
                             android:maxLines="2"
-                            android:lineSpacingExtra="6dp"
+                            android:lineSpacingExtra="5dp"
                             android:ellipsize="end"
                             android:format12Hour="@string/date_format_home"
                             android:format24Hour="@string/date_format_home"
-                            android:textColor="#B3FFFFFF"
+                            android:textColor="#D4FFFFFF"
                             android:textSize="15sp"
                             android:fontFamily="@string/font_ui_medium"
-                            android:letterSpacing="0.12"
+                            android:letterSpacing="0.10"
                             android:textAllCaps="true" />
 
                         <!-- Lunar date ("Lunar 13/9 · Year of the Horse"), shown when lunar_date is on. -->
@@ -234,10 +233,10 @@
                             android:layout_marginTop="4dp"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:textColor="#88FFFFFF"
+                            android:textColor="#8AFFFFFF"
                             android:textSize="13sp"
                             android:fontFamily="@string/font_ui_regular"
-                            android:letterSpacing="0.10"
+                            android:letterSpacing="0.08"
                             android:textAllCaps="true"
                             android:visibility="gone" />
 
@@ -245,11 +244,11 @@
                             android:id="@+id/stats"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="6dp"
                             android:gravity="left"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:textColor="#B3FFFFFF"
+                            android:textColor="#8AFFFFFF"
                             android:textSize="11sp"
                             android:fontFamily="@string/font_ui_regular"
                             android:fontFeatureSettings="tnum"
@@ -289,7 +288,7 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
                 android:layout_alignBottom="@id/leftBlock"
-                android:layout_marginBottom="60dp"
+                android:layout_marginBottom="24dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:orientation="horizontal">

@@ -713,7 +713,7 @@ class LauncherSettingsActivity : Activity() {
     private fun refresh(animateControls: Boolean) {
         val anim = animateControls && animations && !reducedMotion
         val transparency = 100 - dockOpacity
-        val radiusDp = Math.round(cardCornerRadius * 0.35f)
+        val radiusDp = Config.cardCornerRadiusDp(cardCornerRadius)
         summaryAppearance.text = getString(R.string.drawer_cat_appearance_summary, columns, transparency, radiusDp)
         summaryWallpaper.text = resolveWallpaperSourceLabel(UniversalWallpaperEngine.readSource(choices, initialConfig))
         summaryMotion.text = getString(R.string.drawer_cat_motion_summary, getString(if (animations) R.string.on else R.string.off), cardFocusScale)
@@ -732,7 +732,7 @@ class LauncherSettingsActivity : Activity() {
         dockTransparencyValue.text = getString(R.string.drawer_percent_fmt, transparency)
         dockTransparencyTrack.setProgressFraction(transparency / 100f, anim)
 
-        cardCornerRadiusValue.text = getString(R.string.drawer_dp_fmt, Math.round(cardCornerRadius * 0.35f))
+        cardCornerRadiusValue.text = getString(R.string.drawer_dp_fmt, Config.cardCornerRadiusDp(cardCornerRadius))
         cardCornerRadiusTrack.setProgressFraction(cardCornerRadius / 100f, anim)
 
         cardSpacingValue.text = getString(R.string.drawer_dp_fmt, Math.round(cardSpacing * 0.4f))
@@ -862,8 +862,8 @@ class LauncherSettingsActivity : Activity() {
 
     private fun showCardCornerRadiusPicker() = SliderDialogHelper.showDpOrScale(
         this, getString(R.string.card_corner_radius_slider_title), cardCornerRadius,
-        getString(R.string.slider_prefix_radius), 0.35f, "dp",
-        intArrayOf(0, 20, 35, 50, 80),
+        getString(R.string.slider_prefix_radius), Config.CARD_RADIUS_SCALE, "dp",
+        intArrayOf(0, 25, 45, 58, 85),
         arrayOf(getString(R.string.preset_radius_0), getString(R.string.preset_radius_20),
             getString(R.string.preset_radius_35), getString(R.string.preset_radius_50), getString(R.string.preset_radius_80))
     ) { progress ->

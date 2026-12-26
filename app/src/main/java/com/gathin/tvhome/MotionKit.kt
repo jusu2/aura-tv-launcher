@@ -33,32 +33,33 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.RecyclerView
 import java.lang.ref.WeakReference
 
-/** Unified TV motion language: single source of truth for spring physics, curves, and layer choreography. */
+/** Unified TV motion language: harmonic spring natural frequencies (60Hz & 30Hz smooth) and layer choreography. */
 internal object Motion {
-    const val FOCUS_STIFFNESS = 520f
-    const val FOCUS_DAMPING = 0.86f
-    const val HIGHLIGHT_OVERSHOOT_STIFFNESS_ADV = 380f
-    const val HIGHLIGHT_OVERSHOOT_DAMPING_ADV = 0.85f
-    const val HIGHLIGHT_OVERSHOOT_STIFFNESS = 340f
-    const val HIGHLIGHT_OVERSHOOT_DAMPING = 0.82f
-    const val HIGHLIGHT_CRISP_STIFFNESS_ADV = 520f
+    // Harmonic lock: tile scale/lift and focus bezel share identical natural frequency & damping ratio.
+    const val FOCUS_STIFFNESS = 420f
+    const val FOCUS_DAMPING = 0.88f
+    const val HIGHLIGHT_OVERSHOOT_STIFFNESS_ADV = 420f
+    const val HIGHLIGHT_OVERSHOOT_DAMPING_ADV = 0.88f
+    const val HIGHLIGHT_OVERSHOOT_STIFFNESS = 380f
+    const val HIGHLIGHT_OVERSHOOT_DAMPING = 0.86f
+    const val HIGHLIGHT_CRISP_STIFFNESS_ADV = 480f
     const val HIGHLIGHT_CRISP_STIFFNESS = 440f
-    const val DOCK_STRETCH_STIFFNESS = 240f
+    const val DOCK_STRETCH_STIFFNESS = 260f
     const val DOCK_STRETCH_DAMPING = 0.95f
-    const val DOCK_LIGHT_STIFFNESS = 320f
+    const val DOCK_LIGHT_STIFFNESS = 360f
     const val DOCK_LIGHT_DAMPING = 0.88f
-    const val DOCK_PAGE_STIFFNESS = 360f
-    const val DOCK_PAGE_DAMPING = 0.86f
-    const val TILE_TILT_STIFFNESS = 260f
-    const val TILE_TILT_DAMPING = 0.72f
+    const val DOCK_PAGE_STIFFNESS = 380f
+    const val DOCK_PAGE_DAMPING = 0.88f
+    const val TILE_TILT_STIFFNESS = 280f
+    const val TILE_TILT_DAMPING = 0.78f
     const val EDGE_BUMP_STIFFNESS = 680f
     const val EDGE_BUMP_DAMPING = 0.58f
     const val EDGE_BUMP_DP = 3.6f
     const val EDGE_BUMP_VELOCITY_DP = 140f
-    const val DRAWER_SPRING_STIFFNESS = 520f
-    const val DRAWER_SPRING_DAMPING = 0.90f
-    const val PAGE_SPRING_STIFFNESS = 480f
-    const val PAGE_SPRING_DAMPING = 0.88f
+    const val DRAWER_SPRING_STIFFNESS = 440f
+    const val DRAWER_SPRING_DAMPING = 0.92f
+    const val PAGE_SPRING_STIFFNESS = 420f
+    const val PAGE_SPRING_DAMPING = 0.90f
     const val SWITCH_SPRING_STIFFNESS = 640f
     const val SWITCH_SPRING_DAMPING = 0.72f
     const val STEPPER_SPRING_STIFFNESS = 580f

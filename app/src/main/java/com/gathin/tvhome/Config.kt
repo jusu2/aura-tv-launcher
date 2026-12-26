@@ -161,9 +161,13 @@ internal data class Config(
         const val KEY_CARD_RADIUS = "card_corner_radius"
         const val KEY_CARD_SPACING = "card_spacing_dp"
         const val KEY_CARD_FOCUS_SCALE = "card_focus_scale"
-        const val DEFAULT_CARD_RADIUS = 12
+        const val DEFAULT_CARD_RADIUS = 58
         const val DEFAULT_CARD_SPACING = 35
         const val DEFAULT_CARD_FOCUS_SCALE = 1.08f
+        const val CARD_RADIUS_SCALE = 0.24f
+
+        /** Single source of truth: maps 0..100 slider preference into golden 16:9 frame radius (0..24 dp). */
+        fun cardCornerRadiusDp(sliderValue: Int): Int = Math.round(sliderValue.coerceIn(0, 100) * CARD_RADIUS_SCALE)
         const val GLOW_RADIAL = "radial"
         const val GLOW_HORIZON = "horizon"
         const val GLASS_DEFAULT = "glass"

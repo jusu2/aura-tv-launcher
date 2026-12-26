@@ -48,31 +48,33 @@ open class GlassView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val inset = INSET_DP * density
     private val ringStep = inset / GLOW_RINGS
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.0f * density }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.75f * density }
     private val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val sheenGradient = LinearGradient(
         -0.35f, -0.35f, 0.35f, 0.35f,
-        intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        intArrayOf(0x00FFFFFF, 0xB8FFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
     )
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 2.6f * density; shader = sheenGradient
+        style = Paint.Style.STROKE; strokeWidth = 2.2f * density; shader = sheenGradient
     }
     private val sheenMatrix = Matrix()
     private val rect = RectF()
     private val fullBounds = RectF()
-    private var radius = 12f * density
+    private var radius = 14f * density
     private var glowRgb = 0xFFFFFF
-    private var glowAlpha = 0x30
+    private var glowAlpha = 0x22
     private var targetRgb = 0xFFFFFF
-    private var targetAlpha = 0x30
-    private var startAccentArgb = 0x30FFFFFF
-    private var endAccentArgb = 0x30FFFFFF
+    private var targetAlpha = 0x22
+    private var startAccentArgb = 0x22FFFFFF
+    private var endAccentArgb = 0x22FFFFFF
     private var sheenProgress = -1f
     private var shaderHeight = -1
     private var shaderColor = 0
     private var glowFilterRgb = -1
     private val rimColors = IntArray(3)
     private var glowBitmap: Bitmap? = null
+    private var shadowBitmap: Bitmap? = null
     private var glowCacheW = 0
     private var glowCacheH = 0
     private var glowCacheRadius = -1f
@@ -114,12 +116,15 @@ open class GlassView @JvmOverloads constructor(
 
     fun releaseCache() {
         glowBitmap?.takeUnless { it.isRecycled }?.recycle()
-        glowBitmap = null; glowCacheW = 0; glowCacheH = 0; glowCacheRadius = -1f
+        glowBitmap = null
+        shadowBitmap?.takeUnless { it.isRecycled }?.recycle()
+        shadowBitmap = null
+        glowCacheW = 0; glowCacheH = 0; glowCacheRadius = -1f
     }
 
     fun setAccent(argb: Int, animate: Boolean = false) {
-        val nextRgb = if (argb == 0) 0xFFFFFF else argb and 0xFFFFFF
-        val nextAlpha = if (argb == 0) 0x30 else 0x70
+        val nextRgb = if (argb == 0) 0xFFFFFF else ColorEngine.liftTowardsWhite(0xFF000000.toInt() or (argb and 0xFFFFFF), 0.32f) and 0xFFFFFF
+        val nextAlpha = if (argb == 0) 0x24 else 0x46
         if (nextRgb == targetRgb && nextAlpha == targetAlpha) return
         targetRgb = nextRgb; targetAlpha = nextAlpha
         if (accentAnimator.isRunning) accentAnimator.cancel()
@@ -172,12 +177,12 @@ open class GlassView @JvmOverloads constructor(
 
     private fun syncRimShader(h: Int) {
         if (h <= 0 || accentAnimator.isRunning) return
-        val midColor = if (glowRgb == 0xFFFFFF) 0xE6FFFFFF.toInt() else 0xFF000000.toInt() or glowRgb
+        val midColor = if (glowRgb == 0xFFFFFF) 0xE6FFFFFF.toInt() else ColorEngine.liftTowardsWhite(0xFF000000.toInt() or glowRgb, 0.52f)
         if (shaderHeight == h && shaderColor == midColor) return
         shaderHeight = h; shaderColor = midColor
-        rimColors[0] = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(midColor, 0.45f)
+        rimColors[0] = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(midColor, 0.72f)
         rimColors[1] = midColor
-        rimColors[2] = (midColor and 0x00FFFFFF) or 0x92000000.toInt()
+        rimColors[2] = (midColor and 0x00FFFFFF) or 0x76000000.toInt()
         rim.shader = LinearGradient(
             0f, inset, 0f, maxOf(inset + 1f, h - inset),
             rimColors, RIM_STOPS, Shader.TileMode.CLAMP
@@ -187,27 +192,50 @@ open class GlassView @JvmOverloads constructor(
     private fun rebuildGlowBitmap(w: Int, h: Int): Bitmap? {
         if (w <= 0 || h <= 0) return null
         val existing = glowBitmap
-        if (existing != null && !existing.isRecycled && glowCacheW == w && glowCacheH == h && abs(glowCacheRadius - radius) < 0.1f) {
+        if (existing != null && !existing.isRecycled && shadowBitmap != null && !shadowBitmap!!.isRecycled
+            && glowCacheW == w && glowCacheH == h && abs(glowCacheRadius - radius) < 0.1f
+        ) {
             return existing
         }
         releaseCache()
         val bw = maxOf(2, (w * 0.5f).toInt())
         val bh = maxOf(2, (h * 0.5f).toInt())
         val scale = bw.toFloat() / w.toFloat()
+
+        // 1. Pre-baked soft ambient back-glow (wide low-saturation halo around physical card perimeter).
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(scale, scale)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = ringStep + 0.5f
+            style = Paint.Style.STROKE; strokeWidth = ringStep + 0.8f
         }
         val left = inset; val top = inset; val right = w - inset; val bottom = h - inset
         for (i in 0 until GLOW_RINGS) {
             val o = ringStep * (i + 0.5f)
             val t = 1f - i.toFloat() / GLOW_RINGS
-            p.color = (Math.round(128f * t) shl 24) or 0xFFFFFF
+            val falloff = t * t
+            p.color = (Math.round(115f * falloff) shl 24) or 0xFFFFFF
             c.drawRoundRect(left - o, top - o, right + o, bottom + o, radius + o, radius + o, p)
         }
-        glowBitmap = bmp; glowCacheW = w; glowCacheH = h; glowCacheRadius = radius
+
+        // 2. Pre-baked soft downward contact shadow for floating 3D depth (0 real-time blur, 0 FBOs).
+        val shadow = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val sc = Canvas(shadow)
+        sc.scale(scale, scale)
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = ringStep + 1.0f
+        }
+        val dropY = 3.0f * density
+        for (i in 0 until GLOW_RINGS) {
+            val o = ringStep * (i + 0.35f)
+            val t = 1f - i.toFloat() / GLOW_RINGS
+            val alpha = Math.round(52f * t * t)
+            sp.color = alpha shl 24
+            sc.drawRoundRect(left - o, top + dropY - o * 0.4f, right + o, bottom + dropY + o * 0.8f, radius + o, radius + o, sp)
+        }
+
+        glowBitmap = bmp; shadowBitmap = shadow
+        glowCacheW = w; glowCacheH = h; glowCacheRadius = radius
         return bmp
     }
 
@@ -216,9 +244,10 @@ open class GlassView @JvmOverloads constructor(
         if (w <= 0 || h <= 0) return
         rect.set(inset, inset, w - inset, h - inset)
         val bmp = glowBitmap?.takeUnless { it.isRecycled } ?: rebuildGlowBitmap(w, h)
+        fullBounds.set(0f, 0f, w.toFloat(), h.toFloat())
+        shadowBitmap?.takeUnless { it.isRecycled }?.let { canvas.drawBitmap(it, null, fullBounds, shadowPaint) }
         if (bmp != null) {
             glowPaint.alpha = glowAlpha
-            fullBounds.set(0f, 0f, w.toFloat(), h.toFloat())
             canvas.drawBitmap(bmp, null, fullBounds, glowPaint)
         }
         if (rim.shader == null && !accentAnimator.isRunning) syncRimShader(h)
@@ -230,14 +259,15 @@ open class GlassView @JvmOverloads constructor(
             sheenMatrix.setScale(span, span)
             sheenMatrix.postTranslate(rect.left + rect.width() * sweep, rect.top + rect.height() * sweep)
             sheenGradient.setLocalMatrix(sheenMatrix)
-            sheen.alpha = Math.round(230f * sin(sheenProgress * PI).toFloat())
+            sheen.alpha = Math.round(210f * sin(sheenProgress * PI).toFloat())
             canvas.drawRoundRect(rect, radius, radius, sheen)
         }
     }
 
     companion object {
-        private const val INSET_DP = 6f
-        private const val GLOW_RINGS = 4
+        // Outer apron is 10dp (FocusHighlight paddingDp); rim hugs tightly 1dp outside card edge (INSET = 9dp).
+        private const val INSET_DP = 9f
+        private const val GLOW_RINGS = 5
         private val RIM_STOPS = floatArrayOf(0f, 0.45f, 1f)
     }
 }
@@ -322,17 +352,18 @@ class FocusAnchor {
 }
 
 /** Reusable spring + damped directional micro-tilt per visible tile; zero per-frame allocation. */
-class TileMotion(
+class TileMotion internal constructor(
     private val card: View,
     private val banner: View?,
     private val icon: View?,
     focusScale: Float,
     density: Float,
     bounce: Boolean,
-    dock: Boolean
+    dock: Boolean,
+    private val rim: TileRimDrawable? = null
 ) {
     constructor(card: View, focusScale: Float, density: Float, bounce: Boolean, dock: Boolean) :
-        this(card, null, null, focusScale, density, bounce, dock)
+        this(card, null, null, focusScale, density, bounce, dock, null)
 
     private val scaleDelta = focusScale - 1f
     private val elevation = DOCK_LIFT_DP * density
@@ -437,8 +468,10 @@ class TileMotion(
         val scale = 1f + scaleDelta * value
         card.scaleX = scale; card.scaleY = scale
         applyTranslation()
-        val targetZ = if (value >= 0.7f) elevation else 0f
-        if (card.translationZ != targetZ) card.translationZ = targetZ
+        // Smooth continuous Z-axis elevation (eliminates abrupt step jump at 0.7 threshold).
+        val targetZ = elevation * value.coerceIn(0f, 1.15f)
+        if (abs(card.translationZ - targetZ) > 0.05f) card.translationZ = targetZ
+        rim?.setFocusAmount(value)
     }
 
     internal fun applyTilt() {
@@ -498,7 +531,7 @@ class FocusHighlight(
 ) : AutoCloseable {
     internal constructor(root: ViewGroup, grid: RecyclerView, glass: GlassView, config: Config) : this(
         root, grid, glass, config.animations, config.reducedMotion, config.focusOvershoot,
-        config.advancedEffects, config.cardCornerRadius, true, 6f
+        config.advancedEffects, Config.cardCornerRadiusDp(config.cardCornerRadius), true, 10f
     )
 
     private val density = root.resources.displayMetrics.density
@@ -693,34 +726,53 @@ object HeroArt {
     }
 }
 
-/** Zero-allocation inner Fresnel hairline bevel for app tiles so dark and light banners share jewel-cut edges. */
+/**
+ * Zero-allocation optical tile foreground:
+ * 1. Luminance Hierarchy veil: gently dims unfocused tiles (~15% cool scrim) so harsh white banners
+ *    recede while the focused tile blooms to 100% full dynamic range.
+ * 2. Jewel-cut inner Fresnel hairline bevel unified across dark and light banners.
+ */
 internal class TileRimDrawable(private val density: Float, private var cornerRadiusDp: Int) : Drawable() {
     private val strokeW = 0.85f * density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = strokeW
     }
+    private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rect = RectF()
-    private var radiusPx = 16f * density
+    private val fillRect = RectF()
+    private var radiusPx = 14f * density
+    private var fillRadiusPx = 14f * density
     private var rimAlpha = 255
+    private var focusAmount = 0f
 
     fun setCornerRadiusDp(dp: Int) {
         if (cornerRadiusDp == dp) return
         cornerRadiusDp = dp
         val b = bounds
         if (!b.isEmpty) {
-            radiusPx = maxOf(0f, AppAdapter.cornerRadius(b.width(), density, cornerRadiusDp) - strokeW * 0.5f)
+            fillRadiusPx = AppAdapter.cornerRadius(b.width(), density, cornerRadiusDp)
+            radiusPx = maxOf(0f, fillRadiusPx - strokeW * 0.5f)
             invalidateSelf()
         }
     }
 
+    fun setFocusAmount(amount: Float) {
+        val clamped = amount.coerceIn(0f, 1f)
+        if (abs(focusAmount - clamped) < 0.01f) return
+        focusAmount = clamped
+        invalidateSelf()
+    }
+
     override fun onBoundsChange(bounds: Rect) {
         val half = strokeW * 0.5f
+        fillRect.set(bounds)
         rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
-        radiusPx = maxOf(0f, AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp) - half)
+        fillRadiusPx = AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp)
+        radiusPx = maxOf(0f, fillRadiusPx - half)
         paint.shader = LinearGradient(
             0f, rect.top, 0f, maxOf(rect.top + 1f, rect.bottom),
-            OpticalGlass.fresnelColors(0x46, 0x16, 0x08, 0x1A),
+            OpticalGlass.fresnelColors(0x4E, 0x18, 0x08, 0x1C),
             OpticalGlass.FRESNEL_STOPS,
             Shader.TileMode.CLAMP
         )
@@ -728,11 +780,18 @@ internal class TileRimDrawable(private val density: Float, private var cornerRad
 
     override fun draw(canvas: Canvas) {
         if (rimAlpha <= 0 || rect.width() <= 0f || rect.height() <= 0f) return
+        // Unfocused luminance dimming: ~15% cool obsidian veil at rest, smoothly clearing to 0% on focus.
+        val veilAlpha = Math.round(38f * (1f - focusAmount) * (rimAlpha / 255f))
+        if (veilAlpha > 1) {
+            veilPaint.color = (veilAlpha shl 24) or 0x060910
+            canvas.drawRoundRect(fillRect, fillRadiusPx, fillRadiusPx, veilPaint)
+        }
+        paint.alpha = Math.round(rimAlpha * (0.72f + 0.28f * focusAmount))
         canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
     }
 
     override fun setAlpha(alpha: Int) {
-        if (rimAlpha != alpha) { rimAlpha = alpha; paint.alpha = alpha; invalidateSelf() }
+        if (rimAlpha != alpha) { rimAlpha = alpha; invalidateSelf() }
     }
     override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT

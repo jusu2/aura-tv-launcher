@@ -120,7 +120,7 @@ open class AppAdapter internal constructor(
     private val appLabels = cfg.appLabels
     private val appBanners = cfg.appBanners
     private val uniformTiles = cfg.uniformTiles
-    private var cardCornerRadius = cfg.cardCornerRadius
+    private var cardCornerRadius = Config.cardCornerRadiusDp(cfg.cardCornerRadius)
     private val cardSpacing = cfg.cardSpacing
     private val cardFocusScale = cfg.cardFocusScale
     private val rtlAppGrid = ctx.resources.getBoolean(R.bool.rtl_app_grid)
@@ -463,7 +463,7 @@ open class AppAdapter internal constructor(
         h.springMotionEnabled = e.kind != Entry.EMPTY && advancedEffects && !reducedMotion
         if (h.springMotionEnabled) {
             val existing = h.tileMotion
-            if (existing == null) h.tileMotion = TileMotion(h.card, h.banner, h.icon, cardFocusScale, ctx.resources.displayMetrics.density, focusOvershoot, dockKind)
+            if (existing == null) h.tileMotion = TileMotion(h.card, h.banner, h.icon, cardFocusScale, ctx.resources.displayMetrics.density, focusOvershoot, dockKind, h.tileRim)
             else existing.setDock(dockKind)
         } else {
             h.card.rotationX = 0f; h.card.rotationY = 0f
@@ -483,6 +483,7 @@ open class AppAdapter internal constructor(
         h.name.text = e.name; h.card.contentDescription = e.name
         h.name.visibility = if (dockKind && restNameAlpha == 0f) View.INVISIBLE else View.VISIBLE
         val focused = h.card.isFocused
+        h.tileRim.setFocusAmount(if (focused) 1f else 0f)
         h.name.alpha = if (focused) 1f else restNameAlpha
         val fs = if (focused && animations) focusScale() else 1f
         h.card.scaleX = fs; h.card.scaleY = fs; h.card.translationY = 0f
@@ -698,9 +699,11 @@ open class AppAdapter internal constructor(
                     !animations -> {
                         view.scaleX = 1f; view.scaleY = 1f; view.translationY = 0f; view.translationZ = 0f
                         banner.scaleX = 1f; banner.scaleY = 1f; icon.scaleX = 1f; icon.scaleY = 1f
+                        tileRim.setFocusAmount(if (focused) 1f else 0f)
                         name.alpha = if (focused) 1f else restNameAlpha; name.translationY = 0f
                     }
                     reducedMotion -> {
+                        tileRim.setFocusAmount(if (focused) 1f else 0f)
                         view.animate().scaleX(s).scaleY(s).translationY(0f).translationZ(if (focused) 8f * density else 0f)
                             .setDuration((if (focused) Motion.REDUCED_MS else Motion.TILE_REDUCED_OUT_MS).toLong())
                             .setInterpolator(Motion.DECEL_SOFT).start()
@@ -708,6 +711,7 @@ open class AppAdapter internal constructor(
                     }
                     else -> {
                         val dur = (if (focused) Motion.TILE_FOCUS_IN_MS else Motion.TILE_FOCUS_OUT_MS).toLong()
+                        tileRim.setFocusAmount(if (focused) 1f else 0f)
                         view.translationZ = if (focused) 8f * density else 0f
                         view.animate().scaleX(s).scaleY(s).translationY(0f)
                             .setDuration(dur).setInterpolator(Motion.DECEL_STRONG).start()
@@ -797,8 +801,11 @@ open class AppAdapter internal constructor(
 
         fun isBannerShaped(width: Int, height: Int): Boolean = width <= 0 || height <= 0 || width >= height * 1.4f
 
-                fun cornerRadius(tileWidthPx: Int, density: Float, cornerRadiusDp: Int = 16): Float =
-            cornerRadiusDp * density * minOf(1f, tileWidthPx / (DESIGN_W_DP * density))
+        fun cornerRadius(tileWidthPx: Int, density: Float, cornerRadiusDp: Int = 14): Float {
+            val scaled = cornerRadiusDp.coerceAtLeast(0) * density * minOf(1f, tileWidthPx / (DESIGN_W_DP * density))
+            // Cap at 13.5% of 16:9 width (~24% of height) so tiles stay architectural frames, never pill capsules.
+            return if (tileWidthPx > 0) minOf(scaled, tileWidthPx * 0.135f) else scaled
+        }
 
         private fun setArtworkInterest(holder: Holder, interested: Boolean) {
             val e = holder.boundEntry ?: return

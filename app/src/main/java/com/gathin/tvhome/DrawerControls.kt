@@ -273,8 +273,19 @@ internal class SettingsDrawerNavigator(private val density: Float) {
         return true
     }
 
+    private var transitionGen = 0
+
+    private fun pageSpring(view: View): SpringAnimation =
+        (view.getTag(R.id.motion_page_x) as? SpringAnimation)
+            ?: SpringAnimation(view, DynamicAnimation.TRANSLATION_X, 0f).apply {
+                spring = SpringForce(0f).setStiffness(Motion.PAGE_SPRING_STIFFNESS).setDampingRatio(Motion.PAGE_SPRING_DAMPING)
+                minimumVisibleChange = 0.5f
+                view.setTag(R.id.motion_page_x, this)
+            }
+
     private fun transition(from: Page, to: Page, forward: Boolean, focusTarget: View?) {
         val outgoing = pageViews[from]; val incoming = pageViews[to] ?: return
+        val gen = ++transitionGen
         for ((_, v) in pageViews) if (v !== outgoing && v !== incoming) {
             v.animate().withEndAction(null).cancel()
             (v.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
@@ -284,27 +295,40 @@ internal class SettingsDrawerNavigator(private val density: Float) {
         (outgoing?.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
         incoming.animate().withEndAction(null).cancel()
         (incoming.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
-        if (!animateTransitions) {
+        if (!animateTransitions || reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
             outgoing?.apply { visibility = View.GONE; alpha = 1f; translationX = 0f }
             incoming.apply { visibility = View.VISIBLE; alpha = 1f; translationX = 0f }
             focusView(incoming, focusTarget); return
         }
-        outgoing?.apply { visibility = View.GONE; alpha = 1f; translationX = 0f }
-        incoming.visibility = View.VISIBLE
-        if (reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
-            incoming.alpha = 1f; incoming.translationX = 0f
-        } else {
-            // Slide incoming page at alpha=1f inside clipChildren=true container: 0 saveLayerAlpha FBOs.
-            val travelIn = (if (forward) 42f else -28f) * density
-            incoming.alpha = 1f; incoming.translationX = travelIn
-            val spring = (incoming.getTag(R.id.motion_page_x) as? SpringAnimation)
-                ?: SpringAnimation(incoming, DynamicAnimation.TRANSLATION_X, 0f).apply {
-                    spring = SpringForce(0f).setStiffness(Motion.PAGE_SPRING_STIFFNESS).setDampingRatio(Motion.PAGE_SPRING_DAMPING)
-                    minimumVisibleChange = 0.5f
-                    incoming.setTag(R.id.motion_page_x, this)
+        // Dual-page synchronized parallax push/pop: outgoing counter-slides and fades out (zero text ghosting)
+        // while incoming springs cleanly into place with spatial continuity.
+        val containerW = (incoming.parent as? View)?.width?.toFloat()?.takeIf { it > 0f } ?: (350f * density)
+        val travelIn = if (forward) containerW * 0.16f else -containerW * 0.12f
+        val travelOut = if (forward) -containerW * 0.10f else containerW * 0.14f
+
+        if (outgoing != null && outgoing !== incoming) {
+            outgoing.visibility = View.VISIBLE
+            outgoing.alpha = 1f
+            outgoing.animate()
+                .alpha(0f)
+                .translationX(travelOut)
+                .setDuration(150L)
+                .setInterpolator(Motion.DECEL_CRISP)
+                .withEndAction {
+                    if (gen == transitionGen && state.current() != from) {
+                        outgoing.visibility = View.GONE
+                        outgoing.alpha = 1f
+                        outgoing.translationX = 0f
+                    }
                 }
-            spring.setStartValue(travelIn); spring.animateToFinalPosition(0f)
+                .start()
         }
+
+        incoming.visibility = View.VISIBLE
+        incoming.bringToFront()
+        incoming.alpha = 0f; incoming.translationX = travelIn
+        incoming.animate().alpha(1f).setDuration(190L).setInterpolator(Motion.DECEL_SOFT).start()
+        pageSpring(incoming).apply { setStartValue(travelIn); animateToFinalPosition(0f) }
         focusView(incoming, focusTarget)
     }
 

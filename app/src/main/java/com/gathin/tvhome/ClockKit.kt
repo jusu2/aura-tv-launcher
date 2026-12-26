@@ -26,7 +26,6 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.TextClock
 import com.gathin.tvhome.core.AppExecutors
@@ -41,7 +40,6 @@ import java.util.Random
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.tan
 
@@ -137,29 +135,31 @@ object PoetryCatalog {
     }
 }
 
-/** Four sculpted digits; native TextClock owns timekeeping with zero idle animation loop. */
+/** Architectural tabular clock; native TextClock owns timekeeping with zero idle animation loop. */
 class SculptedClock @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : TextClock(context, attrs) {
 
     private var initialized = false
-    private val digits = arrayOf(Digit(1f, 0f, -2f), Digit(.86f, .10f, 2f), Digit(.92f, .09f, -2f), Digit(1.04f, .17f, 2f))
+    private val digits = Array(4) { Digit() }
     private val separator = object : ReplacementSpan() {
         override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, metrics: Paint.FontMetricsInt?) =
-            Math.round(paint.textSize * .10f)
-        override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) = Unit
+            Math.round(paint.textSize * .24f)
+        override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+            val prevColor = paint.color
+            val prevShader = paint.shader
+            paint.shader = null
+            paint.color = 0x8CFFFFFF.toInt()
+            val w = paint.measureText(":")
+            val cx = x + Math.round(paint.textSize * .24f) * .5f
+            canvas.drawText(":", cx - w * .5f, y - paint.textSize * .07f, paint)
+            paint.color = prevColor
+            paint.shader = prevShader
+        }
     }
     private val transition = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 420; interpolator = Motion.ROW_CURVE
+        duration = 380; interpolator = Motion.ROW_CURVE
         addUpdateListener { progress = it.animatedFraction; invalidate() }
-    }
-    private val breath = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1800; interpolator = LinearInterpolator()
-        addUpdateListener {
-            val wave = sin(PI * it.animatedFraction).toFloat()
-            val scale = 1f + .016f * wave * wave
-            scaleX = scale; scaleY = scale
-        }
     }
 
     private var displayed = ""
@@ -204,7 +204,7 @@ class SculptedClock @JvmOverloads constructor(
         }
         displayed = value
         super.setText(styled, type)
-        if (animate) { transition.start(); breathe() }
+        if (animate) transition.start()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); updateGradient() }
@@ -212,61 +212,47 @@ class SculptedClock @JvmOverloads constructor(
     private fun updateGradient() {
         if (width <= 0 || height <= 0) return
         val accent = wallpaperAccent or 0xFF000000.toInt()
-        val colors = if (wallpaperAccent == 0) intArrayOf(0xFFFFFAFF.toInt(), 0xFFE6D9FF.toInt(), 0xFFACBCFF.toInt())
+        val colors = if (wallpaperAccent == 0) intArrayOf(0xFFFFFFFF.toInt(), 0xFFF2F5FA.toInt(), 0xFFDCE5F2.toInt())
         else intArrayOf(
-            ColorEngine.liftTowardsWhite(accent, .94f),
-            ColorEngine.liftTowardsWhite(accent, .78f),
-            ColorEngine.liftTowardsWhite(accent, .55f)
+            ColorEngine.liftTowardsWhite(accent, .98f),
+            ColorEngine.liftTowardsWhite(accent, .90f),
+            ColorEngine.liftTowardsWhite(accent, .80f)
         )
-        gradient = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), colors, null, Shader.TileMode.CLAMP)
+        gradient = LinearGradient(0f, 0f, 0f, height.toFloat(), colors, null, Shader.TileMode.CLAMP)
     }
 
-    override fun onWindowFocusChanged(focused: Boolean) { super.onWindowFocusChanged(focused); if (focused) breathe() else settle() }
+    override fun onWindowFocusChanged(focused: Boolean) { super.onWindowFocusChanged(focused); if (!focused) settle() }
     override fun onVisibilityChanged(changedView: View, visibility: Int) { super.onVisibilityChanged(changedView, visibility); if (!isShown) settle() }
     override fun onDetachedFromWindow() { settle(); super.onDetachedFromWindow() }
 
-    private fun breathe() {
-        // Direct RenderNode 2D scale avoids allocating/destroying a 472 KB hardware FBO on every window focus return.
-        if (initialized && motionEnabled && isShown && hasWindowFocus() && ValueAnimator.areAnimatorsEnabled() && !breath.isRunning) {
-            breath.start()
-        }
-    }
-
     private fun settle() {
         if (!initialized) return
-        transition.cancel(); breath.cancel()
-        scaleX = 1f; scaleY = 1f
+        transition.cancel()
         if (progress != 1f) { progress = 1f; invalidate() }
     }
 
-    private inner class Digit(private val scale: Float, private val drop: Float, private val tilt: Float) : ReplacementSpan() {
+    private inner class Digit : ReplacementSpan() {
         var changed = false
         var glyph = ""
         private var glyphWidth = 0f
 
         override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, metrics: Paint.FontMetricsInt?): Int {
             glyphWidth = paint.measureText(glyph)
-            metrics?.let {
-                paint.getFontMetricsInt(it)
-                it.ascent = floor(it.ascent * 1.10f).toInt(); it.top = it.ascent
-                it.descent += Math.round(paint.textSize * .18f); it.bottom = it.descent
-            }
-            return Math.round(paint.textSize * .59f)
+            metrics?.let { paint.getFontMetricsInt(it) }
+            return Math.round(paint.textSize * .57f)
         }
 
         override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
             val sz = paint.textSize
             val rem = if (changed) 1f - progress else 0f
-            val cx = x + Math.round(sz * .59f) * .5f
-            val base = y + sz * (drop - rem * .08f)
-            val gs = scale * (1f - rem * .035f)
+            val cx = x + Math.round(sz * .57f) * .5f
+            val base = y - sz * rem * .06f
             val prev = paint.shader
+            val prevAlpha = paint.alpha
             paint.shader = if (tinted) gradient else null
-            val save = canvas.save()
-            canvas.rotate(tilt, cx, base - sz * .35f)
-            canvas.scale(gs, gs, cx, base)
+            if (rem > 0f) paint.alpha = Math.round(prevAlpha * (1f - rem * 0.45f))
             canvas.drawText(glyph, cx - glyphWidth * .5f, base, paint)
-            canvas.restoreToCount(save)
+            paint.alpha = prevAlpha
             paint.shader = prev
         }
     }

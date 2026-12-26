@@ -29,6 +29,8 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.postIfAlive
 import java.util.Calendar
@@ -71,11 +73,13 @@ class HeaderTintController(
             )
             return
         }
-        tG = accent
-        tP = if (headerWhite) Color.WHITE else ColorEngine.liftTowardsWhite(accent, 0.30f)
-        tDiv = if (headerWhite) Color.WHITE else (accent and 0x00FFFFFF) or 0x99000000.toInt()
-        tDate = if (headerWhite) Color.WHITE else ColorEngine.liftTowardsWhite(accent, 0.45f)
-        tLunar = ColorEngine.liftTowardsWhite(accent, 0.55f)
+        // Restrained optical luminance ladder: keep header typography serene porcelain-white
+        // with only a subtle ambient whisper instead of flat cyan/teal oversaturation.
+        tG = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0xCCFFFFFF.toInt(), accent, 0.16f)
+        tP = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0xB8FFFFFF.toInt(), accent, 0.12f)
+        tDiv = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0x42FFFFFF, accent, 0.25f)
+        tDate = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0xD8FFFFFF.toInt(), accent, 0.14f)
+        tLunar = OpticalGlass.blendAmbient(0x8CFFFFFF.toInt(), accent, 0.10f)
 
         if (!animate || dynamicAccentColor == 0) {
             dynamicAccentColor = accent
@@ -573,7 +577,7 @@ internal class HeroShelfController(
 
     private var heroShown = false
     private var heroTargetKey: String? = null
-    private var heroTransition = 0
+    private var lastHeroPosition = -1
 
     init {
         hero.forceHasOverlappingRendering(false)
@@ -589,8 +593,8 @@ internal class HeroShelfController(
     }
 
     fun measuredHeight(): Int = hero.measuredHeight
-    fun resetOnReload() { heroShown = false; hero.alpha = 0f }
-    fun onPause() = hero.animate().withEndAction(null).cancel()
+    fun resetOnReload() { heroShown = false; lastHeroPosition = -1; hero.alpha = 0f; dotsView.settle() }
+    fun onPause() { hero.animate().withEndAction(null).cancel(); dotsView.settle() }
 
     fun showHero(
         position: Int, dockTopInRoot: Float, adapter: AppAdapter,
@@ -604,49 +608,58 @@ internal class HeroShelfController(
         val changed = !label.contentEquals(heroName.text)
         val key = adapter.keyAt(position)
         val newTarget = heroTargetKey != key
-        if (newTarget) { heroTargetKey = key; heroTransition++; hero.animate().withEndAction(null).cancel() }
-        val transition = heroTransition
+        val prevPos = lastHeroPosition
+        if (newTarget) { heroTargetKey = key; lastHeroPosition = position; hero.animate().withEndAction(null).cancel() }
         backdropController.showForHero(position, adapter, heroShown, changed, newTarget, color, animations, reducedMotion, advancedEffects, homeResumed, lastFocusedKey)
 
-        if (!animations || reducedMotion) {
+        val anim = animations && !reducedMotion
+        if (!anim) {
             hero.animate().withEndAction(null).cancel()
-            fillHero(position, label, adapter); hero.y = y; hero.translationX = 0f; hero.alpha = 1f; heroShown = true
+            fillHero(position, label, adapter, false); hero.y = y; hero.translationX = 0f; hero.alpha = 1f; heroShown = true
             return
         }
         when {
             !heroShown -> {
                 hero.animate().withEndAction(null).cancel()
-                fillHero(position, label, adapter); hero.y = y; hero.translationX = 0f
-                hero.animate().alpha(1f).setDuration(260).start(); heroShown = true
+                fillHero(position, label, adapter, false); hero.y = y; hero.translationX = 0f
+                hero.animate().alpha(1f).setDuration(260).setInterpolator(Motion.DECEL_SOFT).start(); heroShown = true
             }
-            changed && newTarget -> hero.animate().alpha(0f).translationX(-12 * density).setDuration(120).withEndAction {
-                if (!heroShown || transition != heroTransition) return@withEndAction
-                fillHero(position, label, adapter); hero.y = y; hero.translationX = 12 * density
-                hero.animate().alpha(1f).translationX(0f).setDuration(200).start()
-            }.start()
+            changed && newTarget -> {
+                // Immediate update + directional glide: zero blank fade-out gap on rapid D-pad sweeps.
+                val rawDir = if (prevPos >= 0) (position - prevPos).compareTo(0) else 1
+                val dir = if (rawDir == 0) 1 else if (rtlAppGrid) -rawDir else rawDir
+                fillHero(position, label, adapter, true)
+                hero.y = y
+                hero.translationX = dir * 10f * density
+                hero.alpha = 0.65f
+                hero.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(Motion.DECEL_CRISP).start()
+            }
             else -> {
                 hero.y = y
-                if (newTarget) { fillHero(position, label, adapter); hero.animate().alpha(1f).translationX(0f).setDuration(160).start() }
+                if (newTarget) {
+                    fillHero(position, label, adapter, true)
+                    hero.animate().alpha(1f).translationX(0f).setDuration(180).setInterpolator(Motion.DECEL_CRISP).start()
+                }
             }
         }
     }
 
     fun showGlowOnly(position: Int, adapter: AppAdapter, animations: Boolean, reducedMotion: Boolean) {
-        heroTransition++; heroTargetKey = null; heroShown = false
+        heroTargetKey = null; lastHeroPosition = -1; heroShown = false
         hero.animate().withEndAction(null).cancel()
         if (animations && !reducedMotion) hero.animate().alpha(0f).setDuration(180).start() else hero.alpha = 0f
         backdropController.showGlowOnly(adapter.ambientColorAt(position), animations, reducedMotion)
     }
 
     fun hideHero(animations: Boolean, reducedMotion: Boolean) {
-        heroTransition++; heroTargetKey = null
+        heroTargetKey = null; lastHeroPosition = -1
         if (!heroShown) return
         hero.animate().withEndAction(null).cancel(); heroShown = false
         if (animations && !reducedMotion) hero.animate().alpha(0f).setDuration(160).start() else hero.alpha = 0f
         backdropController.hideBackdrop(animations, reducedMotion)
     }
 
-    private fun fillHero(position: Int, label: String, adapter: AppAdapter) {
+    private fun fillHero(position: Int, label: String, adapter: AppAdapter, animateDots: Boolean) {
         heroName.text = label
         if (!cinematic) return
         val whenMs = LastOpened.get(context, adapter.packageAt(position))
@@ -665,29 +678,43 @@ internal class HeroShelfController(
             else minOf(columns, maxOf(0, adapter.appCount() - rowStart))
             val active = if (pagedDock) position - rowStart else position
             heroDots.visibility = if (count > 1) View.VISIBLE else View.INVISIBLE
-            dotsView.update(count, if (rtlAppGrid) count - 1 - active else active)
+            dotsView.update(count, if (rtlAppGrid) count - 1 - active else active, animateDots)
         }
     }
 
+    /** Fluid spring-morphed worm indicator pills synchronized with focus changes. */
     private class DotsView(context: Context, density: Float) : View(context) {
-        private val dotSize = 6f * density
+        private val dotSize = 5f * density
         private val activeWidth = 20f * density
         private val gap = 6f * density
-        private val radius = 3f * density
+        private val radius = dotSize * 0.5f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
         private var count = 0
         private var activeIndex = 0
+        private var pos = 0f
+        private var spring: SpringAnimation? = null
 
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-        fun update(nextCount: Int, nextActive: Int) {
+        fun update(nextCount: Int, nextActive: Int, animate: Boolean) {
             val c = maxOf(0, nextCount)
             val a = nextActive.coerceIn(0, maxOf(0, c - 1))
             val resized = c != count
             if (!resized && a == activeIndex) return
             count = c; activeIndex = a
             if (resized) requestLayout()
+            if (!animate || resized || !ValueAnimator.areAnimatorsEnabled()) {
+                spring?.cancel(); pos = a.toFloat(); spring?.spring?.finalPosition = pos; invalidate()
+            } else {
+                val s = spring ?: SpringAnimation(this, POS_PROP).also { Motion.configureDockPage(it); spring = it }
+                s.animateToFinalPosition(a.toFloat())
+            }
+        }
+
+        fun settle() {
+            spring?.cancel()
+            pos = activeIndex.toFloat()
             invalidate()
         }
 
@@ -700,12 +727,19 @@ internal class HeroShelfController(
             if (count <= 1) return
             var x = 0f; val top = (height - dotSize) * 0.5f; val bottom = top + dotSize
             for (i in 0 until count) {
-                val active = i == activeIndex
-                val w = if (active) activeWidth else dotSize
-                paint.color = if (active) 0xFFFFFFFF.toInt() else 0x4DFFFFFF
+                val prox = maxOf(0f, 1f - kotlin.math.abs(pos - i))
+                val w = dotSize + (activeWidth - dotSize) * prox
+                paint.color = ColorEngine.lerpArgb(0x48FFFFFF, 0xF2FFFFFF.toInt(), prox)
                 rect.set(x, top, x + w, bottom)
                 canvas.drawRoundRect(rect, radius, radius, paint)
                 x += w + gap
+            }
+        }
+
+        companion object {
+            private val POS_PROP = object : FloatPropertyCompat<DotsView>("heroDotPos") {
+                override fun getValue(v: DotsView) = v.pos
+                override fun setValue(v: DotsView, value: Float) { v.pos = value; v.invalidate() }
             }
         }
     }

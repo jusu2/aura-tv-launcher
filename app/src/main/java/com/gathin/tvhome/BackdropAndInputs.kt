@@ -195,13 +195,9 @@ internal class BackdropController(
         when {
             !heroShownBefore -> {
                 stopAmbientAnimation(); cancelAnim(ambient); setAmbientColor(color)
-                ambient.animate().alpha(1f).setDuration(600).start()
+                ambient.animate().alpha(1f).setDuration(480).setInterpolator(Motion.DECEL_SOFT).start()
             }
-            changed && newTarget -> {
-                if (advancedEffects) transitionAmbient(color)
-                else if (color != ambientColor) crossFadeAmbient(color, 200)
-            }
-            newTarget -> transitionAmbient(color)
+            newTarget || changed -> transitionAmbient(color)
         }
     }
 
@@ -210,20 +206,7 @@ internal class BackdropController(
         heroArt?.let { if (animations && !reducedMotion) it.animate().alpha(0f).setDuration(180).start() else it.alpha = 0f }
         if (!ambientGlowActive || ambient == null) return
         if (!animations || reducedMotion) { setAmbientColor(color); ambient.alpha = 1f; return }
-        if (color == ambientColor && ambient.background != null) {
-            if (ambient.alpha != 1f) ambient.animate().alpha(1f).setDuration(300).start(); return
-        }
-        crossFadeAmbient(color, if (ambient.alpha > 0.35f) 200 else 0)
-    }
-
-    private fun crossFadeAmbient(color: Int, fadeOutMs: Long) {
-        val amb = ambient ?: return
-        cancelAnim(amb)
-        amb.animate().alpha(0.35f).setDuration(fadeOutMs).withEndAction {
-            if (disposed || !hostResumed || !ambientGlowActive) return@withEndAction
-            setAmbientColor(color)
-            amb.animate().alpha(1f).setDuration(500).start()
-        }.start()
+        transitionAmbient(color)
     }
 
     fun hideBackdrop(animations: Boolean, reducedMotion: Boolean) {
@@ -274,11 +257,13 @@ internal class BackdropController(
         val amb = ambient ?: return
         if (ambientAnimator?.isRunning == true && ambientTargetColor == color) return
         stopAmbientAnimation(); amb.animate().cancel()
-        if (amb.alpha != 1f) amb.animate().alpha(1f).setDuration(180).start()
+        if (amb.background == null) setAmbientColor(color)
+        if (amb.alpha != 1f) amb.animate().alpha(1f).setDuration(240).setInterpolator(Motion.DECEL_SOFT).start()
         if (color == ambientColor) return
         ambientTargetColor = color; ambientStartColor = ambientColor
         val anim = ambientAnimator ?: ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 360
+            duration = 420
+            interpolator = Motion.DECEL_SOFT
             addUpdateListener { setAmbientColor(ColorEngine.lerpArgb(ambientStartColor, ambientTargetColor, it.animatedFraction)) }
             ambientAnimator = this
         }
@@ -342,14 +327,14 @@ internal class BackdropController(
     private fun applyHeroArt(next: Bitmap, animations: Boolean, reducedMotion: Boolean) {
         val artView = heroArt ?: return
         cancelAnim(artView)
-        if (!animations || reducedMotion || artView.alpha == 0f) {
-            artView.setImageDrawable(fillDrawable(next)); fadeHeroArt(600, animations, reducedMotion); return
+        artView.setImageDrawable(fillDrawable(next))
+        if (!animations || reducedMotion) {
+            artView.alpha = heroArtAlpha; return
         }
-        artView.animate().alpha(0f).setDuration(140).withEndAction {
-            if (disposed || !hostResumed || wallpaperMediaActive) return@withEndAction
-            artView.setImageDrawable(fillDrawable(next))
-            artView.animate().alpha(heroArtAlpha).setDuration(420).start()
-        }.start()
+        if (artView.alpha < heroArtAlpha * 0.72f) {
+            artView.alpha = maxOf(artView.alpha, heroArtAlpha * 0.45f)
+        }
+        fadeHeroArt(360, animations, reducedMotion)
     }
 
     private fun fillDrawable(bitmap: Bitmap) = BitmapDrawable(context.resources, bitmap).apply {

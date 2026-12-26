@@ -316,21 +316,29 @@ internal class TileMenuController(
 
     fun showSettingsMenu() {
         val anchor = host.settingsAnchor()
-        val (panel, rows, popup) = createMenuPopup((200 * density).toInt())
+        val (panel, rows, popup) = createMenuPopup((224 * density).toInt())
         if (!launcherSettingsButton) {
-            addMenuRow(rows, popup, R.string.launcher_settings, host::openLauncherSettings)
-            addMenuRow(rows, popup, R.string.settings) { host.open(SystemSettings.intent(activity, Settings.ACTION_SETTINGS)) }
+            addMenuRow(rows, popup, R.string.launcher_settings, R.drawable.ic_home_settings_pill, host::openLauncherSettings)
+            addMenuRow(rows, popup, R.string.settings, R.drawable.ic_settings) { host.open(SystemSettings.intent(activity, Settings.ACTION_SETTINGS)) }
         }
         SystemSettings.vendorIntent(activity)?.let {
-            addMenuRow(rows, popup, R.string.native_settings) { SystemSettings.vendorIntent(activity)?.let(host::open) }
+            addMenuRow(rows, popup, R.string.native_settings, R.drawable.ic_settings) { SystemSettings.vendorIntent(activity)?.let(host::open) }
         }
-        if (host.hasModuleCards()) addMenuRow(rows, popup, R.string.module_cards, host::showModuleCards)
-        if (dockRow) addMenuRow(rows, popup, R.string.dock_edit, host::startDockEdit)
-        addMenuRow(rows, popup, R.string.reorder, host::toggleReorder)
-        addMenuRow(rows, popup, R.string.memory_boost_title) { MemoryCleaner.runInteractive(activity) }
-        if (HomeKeyService.canOpenPowerMenu()) addMenuRow(rows, popup, R.string.power_menu, HomeKeyService::openPowerMenu)
+        if (host.hasModuleCards()) addMenuRow(rows, popup, R.string.module_cards, R.drawable.ic_apps_pill, host::showModuleCards)
+        if (dockRow) addMenuRow(rows, popup, R.string.dock_edit, R.drawable.ic_drawer_layout, host::startDockEdit)
+        addMenuRow(rows, popup, R.string.reorder, R.drawable.ic_swap_vert, host::toggleReorder)
+        addMenuRow(rows, popup, R.string.memory_boost_title, R.drawable.ic_drawer_motion) { MemoryCleaner.runInteractive(activity) }
+        if (HomeKeyService.canOpenPowerMenu()) {
+            rows.addView(View(activity).apply {
+                setBackgroundColor(activity.getColor(R.color.glass_divider))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, density.toInt())).apply {
+                    setMargins((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt())
+                }
+            })
+            addMenuRow(rows, popup, R.string.power_menu, R.drawable.ic_drawer_system, HomeKeyService::openPowerMenu)
+        }
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        popup.width = maxOf((200 * density).toInt(), panel.measuredWidth)
+        popup.width = maxOf((224 * density).toInt(), panel.measuredWidth)
         host.dropIn(popup, panel, anchor, if (activity.resources.getBoolean(R.bool.rtl_menu_bar)) Gravity.START else Gravity.END)
         rows.getChildAt(0).requestFocus()
     }
@@ -378,9 +386,16 @@ internal class TileMenuController(
         return Triple(panel, panel.findViewById(R.id.rows), host.glassPopup(panel, width))
     }
 
-    private fun addMenuRow(rows: LinearLayout, popup: PopupWindow, titleRes: Int, action: () -> Unit) {
+    private fun addMenuRow(rows: LinearLayout, popup: PopupWindow, titleRes: Int, iconRes: Int = 0, action: () -> Unit) {
         val row = activity.layoutInflater.inflate(R.layout.item_input, rows, false).apply {
-            findViewById<View>(R.id.icon).visibility = View.GONE
+            val iconView = findViewById<ImageView>(R.id.icon)
+            if (iconRes != 0) {
+                iconView.setImageResource(iconRes)
+                iconView.imageTintList = android.content.res.ColorStateList.valueOf(activity.getColor(R.color.glass_text_rest))
+                iconView.visibility = View.VISIBLE
+            } else {
+                iconView.visibility = View.GONE
+            }
             findViewById<View>(R.id.dot).visibility = View.GONE
             findViewById<View>(R.id.status).visibility = View.GONE
             findViewById<TextView>(R.id.title).setText(titleRes)

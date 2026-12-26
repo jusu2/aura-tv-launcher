@@ -214,7 +214,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         val retained = lastNonConfigurationInstance as? WallpaperPlayer.Retained
         wallpaperPlayer = WallpaperPlayer(this, wallpaperContainer, cfg, retained)
 
-        glass = findViewById<GlassView>(R.id.glass).apply { setRadius(cfg.cardCornerRadius * density) }
+        glass = findViewById<GlassView>(R.id.glass).apply { setRadius(Config.cardCornerRadiusDp(cfg.cardCornerRadius) * density) }
 
         backdropController = BackdropController(
             this, handler, findViewById(R.id.sky), findViewById(R.id.ambient),
@@ -477,7 +477,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (cfg.dockRow) {
             val dock = DockDecoration(
                 ui.columns, density, cfg.cinematicHome, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass,
-                cfg.dockEvenPadding, cfg.dockBand, cfg.singleRow, cfg.dockBandAll, cfg.rowsBelowDock
+                cfg.dockEvenPadding, cfg.dockBand, cfg.singleRow, cfg.dockBandAll, cfg.rowsBelowDock,
+                Config.cardCornerRadiusDp(cfg.cardCornerRadius)
             ).also { dockDecoration = it; it.attach(grid); grid.addItemDecoration(it) }
             wallpaperPlayer.setBackdropListener { bmp -> dock.setBackdrop(bmp); grid.invalidate() }
         }
@@ -684,10 +685,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             dockDecoration?.setOpacity(prefs.getInt("dock_opacity", cfg.dockOpacity))
         }
         if (prefs.contains("card_corner_radius")) {
-            val r = prefs.getInt("card_corner_radius", cfg.cardCornerRadius)
-            glass.setRadius(r * density)
-            focusHighlight.setCornerRadius(r)
-            if (::adapter.isInitialized) adapter.setCardCornerRadius(r)
+            val rDp = Config.cardCornerRadiusDp(prefs.getInt("card_corner_radius", cfg.cardCornerRadius))
+            glass.setRadius(rDp * density)
+            focusHighlight.setCornerRadius(rDp)
+            dockDecoration?.setCardCornerRadius(rDp)
+            if (::adapter.isInitialized) adapter.setCardCornerRadius(rDp)
         }
         val seq = ++ui.liveSettingsSeq
         val app = applicationContext
@@ -706,9 +708,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private fun applyVisualDelta(nextCfg: Config, dock: Boolean, radius: Boolean, wallpaper: Boolean) {
         if (dock) dockDecoration?.setOpacity(nextCfg.dockOpacity)
         if (radius) {
-            glass.setRadius(nextCfg.cardCornerRadius * density)
-            focusHighlight.setCornerRadius(nextCfg.cardCornerRadius)
-            adapter.setCardCornerRadius(nextCfg.cardCornerRadius)
+            val rDp = Config.cardCornerRadiusDp(nextCfg.cardCornerRadius)
+            glass.setRadius(rDp * density)
+            focusHighlight.setCornerRadius(rDp)
+            dockDecoration?.setCardCornerRadius(rDp)
+            adapter.setCardCornerRadius(rDp)
         }
         if (wallpaper) {
             val sourceChanged = cfg.wallpaperEnabled != nextCfg.wallpaperEnabled || cfg.wallpaperSource != nextCfg.wallpaperSource
@@ -723,9 +727,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         cfg = nextCfg; settingsRevision = newRevision
         if (diff.dockOpacityChanged) dockDecoration?.setOpacity(nextCfg.dockOpacity)
         if (diff.cardCornerRadiusChanged) {
-            glass.setRadius(nextCfg.cardCornerRadius * density)
-            focusHighlight.setCornerRadius(nextCfg.cardCornerRadius)
-            adapter.setCardCornerRadius(nextCfg.cardCornerRadius)
+            val rDp = Config.cardCornerRadiusDp(nextCfg.cardCornerRadius)
+            glass.setRadius(rDp * density)
+            focusHighlight.setCornerRadius(rDp)
+            dockDecoration?.setCardCornerRadius(rDp)
+            adapter.setCardCornerRadius(rDp)
         }
         if (diff.wallpaperChanged) wallpaperPlayer.reloadConfig(nextCfg, sourceChanged)
     }

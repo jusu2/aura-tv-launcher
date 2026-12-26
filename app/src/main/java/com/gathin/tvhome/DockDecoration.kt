@@ -36,7 +36,8 @@ open class DockDecoration constructor(
     private val bandVisible: Boolean,
     private val singleRow: Boolean,
     bandAll: Boolean,
-    private val rowsBelowDock: Int = 0
+    private val rowsBelowDock: Int = 0,
+    private var cardCornerRadiusDp: Int = 14
 ) : RecyclerView.ItemDecoration() {
 
     private val bandAll = singleRow && bandAll
@@ -63,21 +64,22 @@ open class DockDecoration constructor(
     private fun requirePageSpring(): SpringAnimation =
         pageSpring ?: SpringAnimation(this, PAGE_PROP).also { Motion.configureDockPage(it); pageSpring = it }
 
+    // Cold optical obsidian glass prevents warm blurred wallpapers from turning muddy brown-grey.
     private val bandGradient = LinearGradient(
         0f, 0f, 0f, 1f,
-        if (lightGlass) 0x62FFFFFF else if (translucent) 0x8613161D.toInt() else 0xF212151C.toInt(),
-        if (lightGlass) 0x22101319 else if (translucent) 0xA40B0E14.toInt() else 0xFA0B0E14.toInt(),
+        if (lightGlass) 0xA8111620.toInt() else if (translucent) 0x94121620.toInt() else 0xF210141C.toInt(),
+        if (lightGlass) 0xC6080B12.toInt() else if (translucent) 0xB4090C13.toInt() else 0xFA090C12.toInt(),
         Shader.TileMode.CLAMP
     )
     private val topSheenGradient = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(if (lightGlass) 0x26FFFFFF else 0x1AFFFFFF, 0x00FFFFFF),
-        floatArrayOf(0f, 0.30f),
+        intArrayOf(if (lightGlass) 0x1CFFFFFF else 0x14FFFFFF, 0x00FFFFFF),
+        floatArrayOf(0f, 0.28f),
         Shader.TileMode.CLAMP
     )
     private val edgeGradient = LinearGradient(
         0f, 0f, 0f, 1f,
-        OpticalGlass.fresnelColors(0x8E, 0x2A, 0x14, 0x2E),
+        OpticalGlass.fresnelColors(0x74, 0x1E, 0x0E, 0x22),
         OpticalGlass.FRESNEL_STOPS,
         Shader.TileMode.CLAMP
     )
@@ -164,6 +166,14 @@ open class DockDecoration constructor(
         slabOpacityAlpha = alpha
         slabPaint.alpha = alpha
         edge.alpha = alpha
+        host?.invalidate()
+    }
+
+    fun setCardCornerRadius(radiusDp: Int) {
+        val next = radiusDp.coerceAtLeast(0)
+        if (cardCornerRadiusDp == next) return
+        cardCornerRadiusDp = next
+        slabRadius = -1f
         host?.invalidate()
     }
 
@@ -256,14 +266,14 @@ open class DockDecoration constructor(
 
         val pad = 14 * density; val sidePad = 22 * density
         val side = minOf(sidePad, minOf(rect.left, parent.width - rect.right) - density).coerceAtLeast(0f)
-        var radius = AppAdapter.cornerRadius(cardWidth, density)
+        var radius = AppAdapter.cornerRadius(cardWidth, density, cardCornerRadiusDp)
         if (evenPadding) {
             val inner = parent.width - parent.paddingLeft - parent.paddingRight
             val room = (if (singleRow) rect.top else minOf(rect.top, minOf(rect.left, parent.width - rect.right))) - density
             val even = evenPaddingPx(inner, dockSize, cardWidth, room)
             rect.inset(-even, -even); radius = radiusPx(radius, even)
         } else {
-            rect.inset(if (singleRow) -sidePad else -side, -pad); radius = 26 * density
+            rect.inset(if (singleRow) -sidePad else -side, -pad); radius = radiusPx(radius, pad)
         }
         if (singleRow) { rect.left = maxOf(rect.left, density); rect.right = minOf(rect.right, parent.width - density) }
         rect.bottom += namesRoom

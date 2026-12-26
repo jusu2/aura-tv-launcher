@@ -24,7 +24,6 @@
     <item>
         <shape android:shape="rectangle">
             <gradient android:angle="270" android:startColor="@color/drawer_row_top" android:endColor="@color/drawer_row_bottom" />
-            <stroke android:width="@dimen/glass_edge_width" android:color="@color/drawer_row_edge" />
             <corners android:radius="@dimen/drawer_row_radius" />
         </shape>
     </item>
