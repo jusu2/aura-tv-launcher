@@ -1,4 +1,4 @@
-# Surgical ART Baseline Profile for Aura TV Launcher (v7.0 Modular Architecture)
+# Surgical ART Baseline Profile for Aura TV Launcher (v7.1 Modular Architecture)
 # Targets only verified cold-start, D-pad navigation, render hot paths, and Settings Drawer
 # without bloating 2 GB TV mmap page cache with cold error/setup branches.
 
@@ -22,6 +22,10 @@ PLcom/gathin/tvhome/MainActivity;->onResume()V
 HSPLcom/gathin/tvhome/MainActivity;->onTileFocused(ILandroid/view/View;)V
 HSPLcom/gathin/tvhome/MainActivity;->onTileVerticalKey(II)Z
 HSPLcom/gathin/tvhome/MainActivity;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+Lcom/gathin/tvhome/home/HomeGridNavigator;
+HSPLcom/gathin/tvhome/home/HomeGridNavigator;->onTileFocused(ILandroid/view/View;)V
+HSPLcom/gathin/tvhome/home/HomeGridNavigator;->onTileVerticalKey(II)Z
+HSPLcom/gathin/tvhome/home/HomeGridNavigator;->focusTile(I)V
 
 # RecyclerView tile binding & unified harmonic spring motion
 Lcom/gathin/tvhome/AppAdapter;
@@ -52,6 +56,8 @@ HSPLcom/gathin/tvhome/glass/DockDecoration;->onDraw(Landroid/graphics/Canvas;Lan
 HSPLcom/gathin/tvhome/glass/DockDecoration;->setFocusTarget(FIZ)V
 Lcom/gathin/tvhome/glass/TileRimDrawable;
 HSPLcom/gathin/tvhome/glass/TileRimDrawable;->draw(Landroid/graphics/Canvas;)V
+Lcom/gathin/tvhome/glass/ColorEngine;
+HSPLcom/gathin/tvhome/glass/ColorEngine;->lerpArgb(IIF)I
 Lcom/gathin/tvhome/glass/OpticalGlass;
 Lcom/gathin/tvhome/glass/GlassSurface;
 HSPLcom/gathin/tvhome/glass/GlassSurface;->draw(Landroid/graphics/Canvas;)V

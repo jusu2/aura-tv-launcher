@@ -30,6 +30,8 @@ cargo test
 export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi24-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
 
+# Android minSdk 26 (8.0+) guarantees ARMv7 NEON; enable +neon so LLVM auto-vectorizes pixel/color kernels on 32-bit TVs.
+RUSTFLAGS="-C target-feature=+neon" \
 AURA_NDK_CC="$TOOLCHAIN/armv7a-linux-androideabi24-clang" \
 AURA_NDK_AR="$TOOLCHAIN/llvm-ar" \
   cargo build --release --target armv7-linux-androideabi

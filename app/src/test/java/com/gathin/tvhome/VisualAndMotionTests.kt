@@ -37,18 +37,39 @@ class ColorEngineTest {
         assertEquals(0xFF102030.toInt(), ColorEngine.liftTowardsWhite(0xFF102030.toInt(), 0.0f))
     }
 
-    @Test fun mixRgbClampsExtrapolation() {
-        assertEquals(0xFF808080.toInt(), ColorEngine.mixRgb(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f))
-        assertEquals(0xFFFFFFFF.toInt(), ColorEngine.mixRgb(0xFF000000.toInt(), 0xFF808080.toInt(), 3.0f))
+    @Test fun mixRgbBlendsInLinearRgbAndClampsExtrapolation() {
+        // Half photon luminance between black and white is ~0.5 linear -> sRGB 188 (not muddy sRGB 128).
+        val midGray = ColorEngine.mixRgb(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f)
+        assertEquals(0xFFBCBCBC.toInt(), midGray)
+        assertEquals(0xFFFFFFFF.toInt(), ColorEngine.mixRgb(0xFF000000.toInt(), 0xFF808080.toInt(), 5.0f))
         assertEquals(0xFF000000.toInt(), ColorEngine.mixRgb(0xFF808080.toInt(), 0xFFFFFFFF.toInt(), -2.0f))
     }
 
-    @Test fun lerpArgbInterpolatesAllChannelsWithClamping() {
+    @Test fun lerpArgbPreservesComplementaryLuminanceAndExactEndpoints() {
         assertEquals(0x20406080, ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 0f))
         assertEquals(0xA0C0E000.toInt(), ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 1f))
-        assertEquals(0x6080A040, ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 0.5f))
         assertEquals(0x20406080, ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), -1f))
         assertEquals(0xA0C0E000.toInt(), ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 2f))
+
+        // Alpha interpolates strictly linearly while RGB stays luminous in Linear RGB space.
+        val mid = ColorEngine.lerpArgb(0x20406080, 0xA0C0E000.toInt(), 0.5f)
+        assertEquals(0x60, (mid ushr 24) and 0xFF)
+        assertTrue(((mid ushr 16) and 0xFF) > 0x80)
+
+        // Complementary red <-> cyan midpoint must stay bright (sRGB ~188, never muddy ~128).
+        val redCyanMid = ColorEngine.lerpArgb(0xFFFF0000.toInt(), 0xFF00FFFF.toInt(), 0.5f)
+        assertEquals(0xFFBCBCBC.toInt(), redCyanMid)
+
+        // Exact 0-error round-trip identity for every 8-bit channel value when start == end or half identical.
+        for (c in 0..255) {
+            val color = (0xFF shl 24) or (c shl 16) or (c shl 8) or c
+            assertEquals(color, ColorEngine.lerpArgb(color, color, 0.37f))
+            // Different alpha forces full LUT round-trip on identical RGB channels.
+            val diffAlpha = ColorEngine.lerpArgb(color and 0x00FFFFFF, color, 0.5f)
+            assertEquals(c, (diffAlpha ushr 16) and 0xFF)
+            assertEquals(c, (diffAlpha ushr 8) and 0xFF)
+            assertEquals(c, diffAlpha and 0xFF)
+        }
     }
 }
 

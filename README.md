@@ -1,16 +1,18 @@
-# Aura TV Launcher (v7.0.1)
+# Aura TV Launcher (v7.1.0)
 
-Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, translucent Liquid Glass UI, curated icon styling, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
+Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, curated icon styling, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
 
 ## Core Engineering Highlights
 
-- **Zero Heavy Frameworks (~1.4 MB Dual-ABI APK)**: No Compose, Coroutines, Hilt, OkHttp, Glide, ZXing, or Gson — only `androidx.recyclerview` and `androidx.dynamicanimation`, R8-minified with `-Xlambdas=indy` and a bytecode-verified Android 14 ART Baseline Profile (`assets/dexopt/baseline.prof`).
-- **11-Domain Modular Architecture**: Cleanly separated into `motion/`, `glass/`, `icons/`, `wallpaper/`, `home/`, `settings/`, `platform/`, `cards/`, `library/`, `core/`, and `transfer/` while preserving all AndroidManifest entrypoints and `RustCore` JNI signatures in root `com.gathin.tvhome`.
-- **Global Unified Motion Engine (`com.gathin.tvhome.motion`)**: Hardware refresh-rate adaptive physics (`DisplayRefreshProfile`: `LOW_30HZ` / `STANDARD_60HZ` / `HIGH_120HZ` synced on launch & AFR resume), harmonic spring lock, and zero-`.withLayer()` `MotionTransitions` with zero hardcoded durations outside `motion/`.
+- **Zero Heavy Frameworks (~1.4 MB Dual-ABI APK)**: No Compose, Coroutines, Hilt, OkHttp, Glide, ZXing, or Gson — only `androidx.recyclerview` and `androidx.dynamicanimation`, R8-minified with `-Xlambdas=indy` and a CI-enforced 100%-matched Android 14 ART Baseline Profile (`tools/verify_baseline_profile.py`).
+- **11-Domain Modular Architecture + Thin Coordinators**: Cleanly separated into `motion/`, `glass/`, `icons/`, `wallpaper/`, `home/`, `settings/`, `platform/`, `cards/`, `library/`, `core/`, and `transfer/` (`MainActivity` ~610 LOC, `LauncherSettingsActivity` ~280 LOC) while preserving all AndroidManifest entrypoints and `RustCore` JNI signatures in root `com.gathin.tvhome`.
+- **Linear-RGB Optical Color & Global Motion Engine (`glass/` + `motion/`)**:
+  - `ColorEngine`: 5 KiB static IEC 61966-2-1 sRGB ↔ Linear-RGB LUT (0 float ops, 0 heap allocs per frame) so complementary hue glides (e.g. red ↔ cyan) stay physically luminous without midpoint greying.
+  - `MotionEngine`: Hardware refresh-rate adaptive physics (`DisplayRefreshProfile`: `LOW_30HZ` / `STANDARD_60HZ` / `HIGH_120HZ` synced on launch & AFR resume), harmonic spring lock, and zero-`.withLayer()` `MotionTransitions` with zero hardcoded durations outside `motion/`.
 - **Curated Tile & Icon Engine (`com.gathin.tvhome.icons.TileArtworkEngine`)**: Apple-style squircle masking, optical bounding-box normalization, 4 live global/per-app styles (Liquid Glass, Studio Brand Plate, Original 16:9 Banner, Minimal Floating), full `0..50 dp` corner radius range, and a live-preview Edit App dialog.
 - **Single-Source-of-Truth Rust Native Core (`libaura_engine.so`)**:
-  - Zero EGL contexts, zero extra threads, links only `libjnigraphics.so`, `libdl.so`, `libc.so` (`armeabi-v7a` 227 KB / `arm64-v8a` 328 KB).
-  - `pixel`: True 0-alloc `thread_local!` in-place 3-pass box blur (`DockBackdrop`), Rec.709 `HeroArt` saturation + blur, and 64×64 dual-polarity `OpticalGlass` micro-grain.
+  - Zero EGL contexts, zero extra threads, compiled with `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, linking only `libjnigraphics.so`, `libdl.so`, `libc.so`.
+  - `pixel`: True 0-alloc `thread_local!` in-place 3-pass box blur with exact 24-bit fixed-point reciprocal division (zero inner-loop `udiv`), pure-integer `Q8.8` Rec.709 `HeroArt` saturation + blur (ARM NEON auto-vectorized), and 64×64 dual-polarity `OpticalGlass` micro-grain.
   - `color`: Zero-copy `AndroidBitmap_lockPixels` palette & icon-plate extraction supporting both `RGBA_8888` and `RGB_565` natively.
   - `telemetry`: Zero-heap Linux POSIX `/proc/stat`, `cpuidle`, `/proc/meminfo`, and `statvfs` sampling (also backing honest, zero-fake-metrics `MemoryCleaner`).
 - **Anti-Brick Safety & Auto Hardware Tiering**:
@@ -32,10 +34,13 @@ Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launc
 Building requires JDK 17 and Android SDK 34 (`rust/aura-engine` is pre-compiled for `armeabi-v7a` and `arm64-v8a` under `app/src/main/jniLibs/`).
 
 ```sh
-./gradlew testDebugUnitTest lintSideload assembleSideload
+./gradlew testSideloadUnitTest compileSideloadKotlin lintSideload assembleSideload
+python3 tools/verify_baseline_profile.py
 (cd rust/aura-engine && cargo test)
 python3 -m unittest discover -s tools/tests
 ```
+
+GitHub Actions (`.github/workflows/ci.yml` & `.github/workflows/build-rust-jni.yml`) automates all test/lint/bytecode/APK-size gates on every push and provides reproducible cloud dual-ABI Rust `.so` builds.
 
 ## Installing & Hardware Verification
 

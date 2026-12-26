@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.Log
 import com.gathin.tvhome.RustCore
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Zero-churn color extraction & tone-mapping facade; heavy pixel analysis is owned exclusively by [RustCore]. */
@@ -15,6 +16,19 @@ internal object ColorEngine {
     const val DEFAULT_WALLPAPER_ACCENT = 0xFF64D2FF.toInt()
     const val DEFAULT_ICON_FALLBACK = 0xFF6E6E73.toInt()
     const val DEFAULT_BANNER_FALLBACK = 0xFF444444.toInt()
+
+    // 5 KiB static IEC 61966-2-1 sRGB <-> Linear RGB LUTs (12-bit linear precision guarantees exact 0-error 0..255 round-trip).
+    private const val LINEAR_MAX = 4095
+    private val SRGB_TO_LINEAR = IntArray(256) { i ->
+        val s = i / 255.0
+        val lin = if (s <= 0.04045) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+        (lin * LINEAR_MAX).roundToInt().coerceIn(0, LINEAR_MAX)
+    }
+    private val LINEAR_TO_SRGB = ByteArray(LINEAR_MAX + 1) { i ->
+        val lin = i / LINEAR_MAX.toDouble()
+        val s = if (lin <= 0.0031308) lin * 12.92 else 1.055 * lin.pow(1.0 / 2.4) - 0.055
+        (s * 255.0).roundToInt().coerceIn(0, 255).toByte()
+    }
 
     private class Scratch {
         val hsv = FloatArray(3)
@@ -94,16 +108,48 @@ internal object ColorEngine {
         return 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
     }
 
-    fun mixRgb(a: Int, b: Int, t: Float): Int =
-        0xFF000000.toInt() or
-            (clampChannel(((a ushr 16) and 0xFF) + (((b ushr 16) and 0xFF) - ((a ushr 16) and 0xFF)) * t) shl 16) or
-            (clampChannel(((a ushr 8) and 0xFF) + (((b ushr 8) and 0xFF) - ((a ushr 8) and 0xFF)) * t) shl 8) or
-            clampChannel((a and 0xFF) + ((b and 0xFF) - (a and 0xFF)) * t)
+    /** Physically linear RGB blend (0-float, 0-alloc via static LUT) supporting clamped extrapolation. */
+    fun mixRgb(a: Int, b: Int, t: Float): Int {
+        if (t == 0f) return 0xFF000000.toInt() or (a and 0xFFFFFF)
+        if (t == 1f) return 0xFF000000.toInt() or (b and 0xFFFFFF)
+        val r = mixLinearChannel((a ushr 16) and 0xFF, (b ushr 16) and 0xFF, t)
+        val g = mixLinearChannel((a ushr 8) and 0xFF, (b ushr 8) and 0xFF, t)
+        val bl = mixLinearChannel(a and 0xFF, b and 0xFF, t)
+        return 0xFF000000.toInt() or (r shl 16) or (g shl 8) or bl
+    }
 
+    /**
+     * Optical ARGB interpolation: alpha blends linearly in [0..255], while RGB blends in Linear RGB
+     * via a 5 KiB LUT so transitions across complementary hues stay luminous instead of greying out.
+     */
     fun lerpArgb(start: Int, end: Int, fraction: Float): Int {
-        val f = fraction.coerceIn(0f, 1f)
-        fun ch(shift: Int) = ((start ushr shift) and 0xFF).let { s -> s + ((((end ushr shift) and 0xFF) - s) * f).roundToInt() }
-        return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        if (fraction <= 0f) return start
+        if (fraction >= 1f) return end
+        if (start == end) return start
+        val w = (fraction * 65536f + 0.5f).toInt()
+        val sa = (start ushr 24) and 0xFF
+        val ea = (end ushr 24) and 0xFF
+        val a = sa + (((ea - sa) * w + 32768) shr 16)
+        val r = lerpLinearChannel((start ushr 16) and 0xFF, (end ushr 16) and 0xFF, w)
+        val g = lerpLinearChannel((start ushr 8) and 0xFF, (end ushr 8) and 0xFF, w)
+        val bl = lerpLinearChannel(start and 0xFF, end and 0xFF, w)
+        return (a shl 24) or (r shl 16) or (g shl 8) or bl
+    }
+
+    private fun lerpLinearChannel(s: Int, e: Int, wQ16: Int): Int {
+        if (s == e) return s
+        val sl = SRGB_TO_LINEAR[s]
+        val el = SRGB_TO_LINEAR[e]
+        val lin = sl + (((el - sl) * wQ16 + 32768) shr 16)
+        return LINEAR_TO_SRGB[lin].toInt() and 0xFF
+    }
+
+    private fun mixLinearChannel(s: Int, e: Int, t: Float): Int {
+        if (s == e) return s
+        val sl = SRGB_TO_LINEAR[s]
+        val el = SRGB_TO_LINEAR[e]
+        val lin = (sl + (el - sl) * t).roundToInt().coerceIn(0, LINEAR_MAX)
+        return LINEAR_TO_SRGB[lin].toInt() and 0xFF
     }
 
     fun clampChannel(v: Float) = v.roundToInt().coerceIn(0, 255)

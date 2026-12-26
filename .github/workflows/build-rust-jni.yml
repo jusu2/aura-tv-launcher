@@ -1,0 +1,62 @@
+name: Build Rust JNI Libraries
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_back:
+        description: 'Commit compiled dual-ABI libaura_engine.so back to main'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-jni:
+    name: Cross-compile libaura_engine.so (armeabi-v7a + arm64-v8a)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi,aarch64-linux-android
+
+      - name: Locate preinstalled Android NDK
+        id: ndk
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [[ -z "$NDK_DIR" || ! -d "$NDK_DIR" ]]; then
+            NDK_DIR="$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          test -n "$NDK_DIR" && test -d "$NDK_DIR"
+          echo "Using NDK: $NDK_DIR"
+          echo "path=$NDK_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Build dual-ABI stripped libaura_engine.so
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.path }}
+        run: bash tools/build-rust.sh
+
+      - name: Print SHA-256 and sizes
+        run: |
+          ls -lh app/src/main/jniLibs/*/libaura_engine.so
+          sha256sum app/src/main/jniLibs/*/libaura_engine.so
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aura-engine-jni-libs
+          path: app/src/main/jniLibs/*/libaura_engine.so
+          retention-days: 14
+
+      - name: Optional commit back to repository
+        if: ${{ inputs.commit_back == true }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/jniLibs/armeabi-v7a/libaura_engine.so app/src/main/jniLibs/arm64-v8a/libaura_engine.so
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(rust): rebuild dual-ABI libaura_engine.so via CI"
+            git push
+          fi

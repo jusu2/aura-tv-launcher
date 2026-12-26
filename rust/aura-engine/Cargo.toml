@@ -1,6 +1,6 @@
 [package]
 name = "aura-engine"
-version = "5.1.0"
+version = "7.1.0"
 edition = "2021"
 description = "Zero-EGL, zero-thread, zero-copy Rust native core (pixel filters, color analysis, POSIX telemetry) for Aura TV Launcher"
 
@@ -9,7 +9,8 @@ name = "aura_engine"
 crate-type = ["cdylib", "rlib"]
 
 [profile.release]
-opt-level = "z"
+# opt-level = 3 unlocks ARM NEON SIMD auto-vectorization on Cortex-A53/A55 TVs (~3-4x faster kernels for ~15-25 KB delta).
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"

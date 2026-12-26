@@ -1,0 +1,71 @@
+name: Aura TV CI Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-unit-tests:
+    name: Rust Native Core Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust unit tests
+        working-directory: rust/aura-engine
+        run: cargo test --verbose
+
+  python-qa-tests:
+    name: Python QA Tool Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run QA tool unit tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+  android-build-and-gates:
+    name: Kotlin Tests, Baseline Profile, Lint & APK Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run JVM unit tests
+        run: ./gradlew testSideloadUnitTest --stacktrace
+      - name: Verify 100% baseline-prof.txt bytecode coverage
+        run: |
+          ./gradlew compileSideloadKotlin
+          python3 tools/verify_baseline_profile.py app/src/main/baseline-prof.txt app/build/tmp/kotlin-classes/sideload
+      - name: Run Android Lint (0 errors)
+        run: ./gradlew lintSideload
+      - name: Assemble Sideload Release APK & enforce size ceiling
+        run: |
+          ./gradlew assembleSideload
+          APK="app/build/outputs/apk/sideload/app-sideload.apk"
+          SIZE=$(stat -c%s "$APK")
+          echo "Dual-ABI Sideload APK size: ${SIZE} bytes"
+          # Hard ceiling: 1.8 MB (1,887,436 bytes) for dual-ABI release with embedded Rust core.
+          test "$SIZE" -le 1887436
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-reports
+          path: |
+            app/build/reports/lint-results-sideload.html
+            app/build/reports/tests/testSideloadUnitTest/
+          retention-days: 7

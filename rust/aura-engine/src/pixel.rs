@@ -32,41 +32,102 @@ fn with_scratch<F: FnOnce(&mut [u32], &mut [u32])>(n: usize, f: F) {
     });
 }
 
+/// Exact bit-for-bit integer division by `span` (1..=255) for sums in `0..=255 * span`
+/// using a 24-bit fixed-point reciprocal (eliminates costly `udiv` in inner pixel loops).
+#[inline(always)]
+fn fast_div_span(sum: u32, span: u32, recip24: u32) -> u32 {
+    if recip24 != 0 {
+        sum.wrapping_mul(recip24) >> 24
+    } else {
+        sum / span
+    }
+}
+
+#[inline(always)]
+fn span_recip24(span: u32) -> u32 {
+    if span >= 1 && span <= 255 {
+        ((1u32 << 24) + span - 1) / span
+    } else {
+        0
+    }
+}
+
+#[inline]
+fn box_blur_horizontal(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize) {
+    let span = (2 * radius + 1) as u32;
+    let recip = span_recip24(span);
+    let r_isize = radius as isize;
+    let max_idx = (w - 1) as isize;
+
+    for y in 0..h {
+        let row_src = &src[y * w..(y + 1) * w];
+        let row_dst = &mut dst[y * w..(y + 1) * w];
+        let mut r: u32 = 0;
+        let mut g: u32 = 0;
+        let mut b: u32 = 0;
+        for k in -r_isize..=r_isize {
+            let p = row_src[k.clamp(0, max_idx) as usize];
+            r += p & 0xFF;
+            g += (p >> 8) & 0xFF;
+            b += (p >> 16) & 0xFF;
+        }
+        for i in 0..w {
+            row_dst[i] = 0xFF00_0000
+                | (fast_div_span(b, span, recip) << 16)
+                | (fast_div_span(g, span, recip) << 8)
+                | fast_div_span(r, span, recip);
+
+            let old = row_src[i.saturating_sub(radius)];
+            let next = row_src[(i + radius + 1).min(w - 1)];
+            r = r + (next & 0xFF) - (old & 0xFF);
+            g = g + ((next >> 8) & 0xFF) - ((old >> 8) & 0xFF);
+            b = b + ((next >> 16) & 0xFF) - ((old >> 16) & 0xFF);
+        }
+    }
+}
+
+#[inline]
+fn box_blur_vertical(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize) {
+    let span = (2 * radius + 1) as u32;
+    let recip = span_recip24(span);
+    let r_isize = radius as isize;
+    let max_idx = (h - 1) as isize;
+
+    for x in 0..w {
+        let mut r: u32 = 0;
+        let mut g: u32 = 0;
+        let mut b: u32 = 0;
+        for k in -r_isize..=r_isize {
+            let p = src[(k.clamp(0, max_idx) as usize) * w + x];
+            r += p & 0xFF;
+            g += (p >> 8) & 0xFF;
+            b += (p >> 16) & 0xFF;
+        }
+        for i in 0..h {
+            dst[i * w + x] = 0xFF00_0000
+                | (fast_div_span(b, span, recip) << 16)
+                | (fast_div_span(g, span, recip) << 8)
+                | fast_div_span(r, span, recip);
+
+            let old = src[i.saturating_sub(radius) * w + x];
+            let next = src[(i + radius + 1).min(h - 1) * w + x];
+            r = r + (next & 0xFF) - (old & 0xFF);
+            g = g + ((next >> 8) & 0xFF) - ((old >> 8) & 0xFF);
+            b = b + ((next >> 16) & 0xFF) - ((old >> 16) & 0xFF);
+        }
+    }
+}
+
 /// Separable sliding-window box blur pass operating on contiguous packed `[R, G, B, A]` u32 pixels.
 #[inline]
 pub(crate) fn box_blur_pass(src: &[u32], dst: &mut [u32], w: usize, h: usize, radius: usize, horizontal: bool) {
     if w == 0 || h == 0 || src.len() < w * h || dst.len() < w * h {
         return;
     }
-    let lines = if horizontal { h } else { w };
-    let length = if horizontal { w } else { h };
-    let span = (2 * radius + 1) as u32;
-    let r_isize = radius as isize;
-    let max_idx = (length - 1) as isize;
-
-    for line in 0..lines {
-        let mut r: u32 = 0;
-        let mut g: u32 = 0;
-        let mut b: u32 = 0;
-        for k in -r_isize..=r_isize {
-            let j = k.clamp(0, max_idx) as usize;
-            let p = src[if horizontal { line * w + j } else { j * w + line }];
-            r += p & 0xFF;
-            g += (p >> 8) & 0xFF;
-            b += (p >> 16) & 0xFF;
-        }
-        for i in 0..length {
-            let out_idx = if horizontal { line * w + i } else { i * w + line };
-            dst[out_idx] = 0xFF00_0000 | ((b / span) << 16) | ((g / span) << 8) | (r / span);
-
-            let rem = i.saturating_sub(radius);
-            let add = (i + radius + 1).min(length - 1);
-            let old = src[if horizontal { line * w + rem } else { rem * w + line }];
-            let next = src[if horizontal { line * w + add } else { add * w + line }];
-            r = r + (next & 0xFF) - (old & 0xFF);
-            g = g + ((next >> 8) & 0xFF) - ((old >> 8) & 0xFF);
-            b = b + ((next >> 16) & 0xFF) - ((old >> 16) & 0xFF);
-        }
+    if horizontal {
+        box_blur_horizontal(src, dst, w, h, radius);
+    } else {
+        box_blur_vertical(src, dst, w, h, radius);
     }
 }
 
@@ -116,21 +177,24 @@ pub unsafe fn blur_bitmap_in_place(base: *mut u8, w: usize, h: usize, stride: us
     true
 }
 
-/// Rec.709 saturation boost + 3-pass box blur directly on locked Android RGBA_8888 bitmap memory.
+/// Fixed-point Q8.8 Rec.709 saturation boost + 3-pass box blur directly on locked Android RGBA_8888 memory.
+/// Zero floating-point operations inside the pixel loop for ARM NEON SIMD auto-vectorization.
 pub unsafe fn hero_art_in_place(base: *mut u8, w: usize, h: usize, stride: usize, saturation: f32) -> bool {
     if base.is_null() || w == 0 || h == 0 || stride < w * 4 || w.saturating_mul(h) > MAX_PIXELS {
         return false;
     }
+    let sat_q8: i32 = (saturation.clamp(0.0, 8.0) * 256.0).round() as i32;
     with_scratch(w * h, |a, b| {
         read_strided_rgba(base, w, h, stride, a);
         for px in a.iter_mut() {
-            let r = (*px & 0xFF) as f32;
-            let g = ((*px >> 8) & 0xFF) as f32;
-            let bl = ((*px >> 16) & 0xFF) as f32;
-            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-            let nr = (lum + (r - lum) * saturation).round().clamp(0.0, 255.0) as u32;
-            let ng = (lum + (g - lum) * saturation).round().clamp(0.0, 255.0) as u32;
-            let nb = (lum + (bl - lum) * saturation).round().clamp(0.0, 255.0) as u32;
+            let r = (*px & 0xFF) as i32;
+            let g = ((*px >> 8) & 0xFF) as i32;
+            let bl = ((*px >> 16) & 0xFF) as i32;
+            // Rec.709 luma in Q8.8 (54 + 183 + 19 == 256 -> exact unity gain on neutral grey).
+            let lum = (54 * r + 183 * g + 19 * bl + 128) >> 8;
+            let nr = (lum + (((r - lum) * sat_q8 + 128) >> 8)).clamp(0, 255) as u32;
+            let ng = (lum + (((g - lum) * sat_q8 + 128) >> 8)).clamp(0, 255) as u32;
+            let nb = (lum + (((bl - lum) * sat_q8 + 128) >> 8)).clamp(0, 255) as u32;
             *px = 0xFF00_0000 | (nb << 16) | (ng << 8) | nr;
         }
         for _ in 0..3 {
@@ -254,7 +318,31 @@ mod tests {
     }
 
     #[test]
-    fn hero_art_boosts_saturation_and_keeps_opaque_alpha() {
+    fn reciprocal_division_is_bit_exact_for_all_valid_spans() {
+        for span in 1u32..=255 {
+            let recip = span_recip24(span);
+            assert_ne!(recip, 0);
+            for q in 0u32..=255 {
+                let lo = q * span;
+                assert_eq!(fast_div_span(lo, span, recip), q, "span={span} lo={lo}");
+                if q < 255 {
+                    let hi = q * span + span - 1;
+                    assert_eq!(fast_div_span(hi, span, recip), q, "span={span} hi={hi}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hero_art_preserves_neutral_grey_and_matches_float_within_1_lsb() {
+        for grey in [0u8, 17, 64, 128, 200, 255] {
+            let mut buf = vec![0u8; 4 * 4 * 4];
+            for px in buf.chunks_exact_mut(4) {
+                px.copy_from_slice(&[grey, grey, grey, 255]);
+            }
+            unsafe { assert!(hero_art_in_place(buf.as_mut_ptr(), 4, 4, 4 * 4, 1.7)); }
+            assert_eq!(&buf[0..4], &[grey, grey, grey, 255]);
+        }
         let mut buf = vec![0u8; 8 * 8 * 4];
         for px in buf.chunks_exact_mut(4) {
             px.copy_from_slice(&[180, 120, 100, 255]);
