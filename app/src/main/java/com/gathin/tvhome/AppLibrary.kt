@@ -281,7 +281,7 @@ class AppLibraryDialog(
 
     private fun stopHighlight() {
         libraryHighlight?.close(); libraryHighlight = null; highlight = null
-        catalog?.stopScroll(); catalog = null
+        catalog?.apply { stopScroll(); adapter = null }; catalog = null
     }
 
     private fun resize(w: Int, h: Int) {

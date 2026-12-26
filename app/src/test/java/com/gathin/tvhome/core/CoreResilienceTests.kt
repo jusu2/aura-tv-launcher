@@ -54,3 +54,32 @@ class UrlSafetyCleartextTest {
         assertFalse(UrlSafety.isCleartextPermitted("ftp", isPrivateLan = true))
     }
 }
+
+class MemoryCleanerTest {
+    @Test fun protectsCoreSystemSelfVpnAndPluginPackages() {
+        val candidates = listOf(
+            "com.gathin.tvhome",
+            "com.android.systemui",
+            "com.google.android.gms",
+            "com.attempt.afusektv",
+            "com.google.android.youtube.tv",
+            "com.neilturner.aerialviews",
+            "com.my.vpn",
+            "com.attempt.afusektv" // duplicate
+        )
+        val protected = setOf("com.gathin.tvhome", "com.neilturner.aerialviews", "com.my.vpn")
+        val targets = MemoryCleaner.filterKillablePackages(candidates, protected)
+        assertEquals(listOf("com.attempt.afusektv", "com.google.android.youtube.tv"), targets)
+    }
+
+    @Test fun clampsFreedDeltaToZeroWhenMemDecreases() {
+        val r = MemoryCleaner.CleanResult(
+            before = MemoryCleaner.RamSnapshot(500, 900, 1980),
+            after = MemoryCleaner.RamSnapshot(490, 960, 1980),
+            targetedApps = 4
+        )
+        assertEquals(0L, r.kernelFreedMb)
+        assertEquals(60L, r.androidFreedMb)
+        assertEquals(60L, r.displayFreedMb)
+    }
+}

@@ -22,6 +22,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.MemoryCleaner
 import com.gathin.tvhome.core.postIfAlive
 import com.gathin.tvhome.library.AppPinLock
 import com.gathin.tvhome.transfer.LanTransferDialog
@@ -89,6 +90,7 @@ class LauncherSettingsActivity : Activity() {
     private lateinit var homeHelperChoice: View
     private var hiddenAppsBadge: TextView? = null
     private var appLockBadge: TextView? = null
+    private var memoryBoostBadge: TextView? = null
     private lateinit var openOnStartChoice: View
     private lateinit var openOnStartValue: TextView
     private lateinit var followThemeChoice: View
@@ -192,6 +194,7 @@ class LauncherSettingsActivity : Activity() {
             openSubpage(SettingsDrawerNavigator.Page.SYSTEM, R.string.drawer_cat_system)
             refreshHomeStatus()
             refreshHiddenAppsCountAsync()
+            refreshMemoryBadgeAsync()
         }
     }
 
@@ -383,6 +386,7 @@ class LauncherSettingsActivity : Activity() {
         homeHelperChoice = page.findViewById(R.id.homeHelperChoice)
         hiddenAppsBadge = page.findViewById(R.id.hiddenAppsBadge)
         appLockBadge = page.findViewById(R.id.appLockBadge)
+        memoryBoostBadge = page.findViewById(R.id.memoryBoostBadge)
         openOnStartChoice = page.findViewById(R.id.openOnStartChoice)
         openOnStartValue = page.findViewById(R.id.openOnStartValue)
         followThemeChoice = page.findViewById(R.id.followThemeChoice)
@@ -394,6 +398,13 @@ class LauncherSettingsActivity : Activity() {
         page.findViewById<View>(R.id.hiddenAppsChoice).setOnClickListener { openHiddenAppsDialogAsync() }
         page.findViewById<View>(R.id.appLockChoice).setOnClickListener {
             AppPinLock.showConfigurePin(this) { refreshSystem() }
+        }
+        page.findViewById<View>(R.id.memoryBoostChoice).setOnClickListener {
+            MemoryCleaner.runInteractive(this) { res ->
+                postIfAlive {
+                    memoryBoostBadge?.text = getString(R.string.memory_boost_badge_fmt, res.after.kernelAvailMb)
+                }
+            }
         }
 
         if (initialConfig.openOnStartChoice) {
@@ -790,6 +801,16 @@ class LauncherSettingsActivity : Activity() {
     private fun activateLocalSourceNow(pinnedFileName: String? = null) {
         selectWallpaperSource(UniversalWallpaperEngine.SOURCE_LOCAL, choiceValue = pinnedFileName)
         toast(R.string.wallpaper_applied)
+    }
+
+    private fun refreshMemoryBadgeAsync() {
+        val app = applicationContext
+        AppExecutors.io().execute {
+            val snap = MemoryCleaner.snapshot(app)
+            postIfAlive {
+                if (systemBound) memoryBoostBadge?.text = getString(R.string.memory_boost_badge_fmt, snap.kernelAvailMb)
+            }
+        }
     }
 
     private fun refreshHiddenAppsCountAsync() {

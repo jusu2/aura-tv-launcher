@@ -216,7 +216,7 @@
 
     <!-- Floating Settings Drawer (Scheme A) -->
     <string name="drawer_live_badge">Live Preview</string>
-    <string name="drawer_subtitle_version">Aura TV · v5.2</string>
+    <string name="drawer_subtitle_version">Aura TV · v5.2.1</string>
     <string name="drawer_footer_hint">← Live desktop preview · Back to close</string>
     <string name="drawer_stepper_hint">◄ ► Fine-tune live · OK Presets</string>
     <string name="drawer_back">Back</string>
@@ -307,4 +307,11 @@
     <string name="pin_disabled_toast">App lock disabled</string>
     <string name="pin_app_locked_toast">App locked</string>
     <string name="pin_app_unlocked_toast">App unlocked</string>
+
+    <string name="memory_boost_title">Memory Boost</string>
+    <string name="memory_boost_desc">Clear background cache safely (protects VPN &amp; helpers)</string>
+    <string name="memory_boost_badge_fmt">%1$d MB free</string>
+    <string name="memory_boost_running">Cleaning background cache…</string>
+    <string name="memory_boost_freed_fmt">Freed %1$d MB · %2$d / %3$d MB available</string>
+    <string name="memory_boost_trimmed_fmt">Background &amp; cache trimmed · %1$d / %2$d MB available</string>
 </resources>

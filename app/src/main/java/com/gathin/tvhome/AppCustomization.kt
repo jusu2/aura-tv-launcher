@@ -24,6 +24,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.MemoryCleaner
 import com.gathin.tvhome.library.AppOrganization
 import com.gathin.tvhome.library.AppPinLock
 import org.json.JSONException
@@ -326,6 +327,7 @@ internal class TileMenuController(
         if (host.hasModuleCards()) addMenuRow(rows, popup, R.string.module_cards, host::showModuleCards)
         if (dockRow) addMenuRow(rows, popup, R.string.dock_edit, host::startDockEdit)
         addMenuRow(rows, popup, R.string.reorder, host::toggleReorder)
+        addMenuRow(rows, popup, R.string.memory_boost_title) { MemoryCleaner.runInteractive(activity) }
         if (HomeKeyService.canOpenPowerMenu()) addMenuRow(rows, popup, R.string.power_menu, HomeKeyService::openPowerMenu)
         panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         popup.width = maxOf((200 * density).toInt(), panel.measuredWidth)

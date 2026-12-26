@@ -210,7 +210,7 @@
 
     <!-- Floating Settings Drawer (Scheme A) -->
     <string name="drawer_live_badge">实时预览</string>
-    <string name="drawer_subtitle_version">Aura TV · v5.2</string>
+    <string name="drawer_subtitle_version">Aura TV · v5.2.1</string>
     <string name="drawer_footer_hint">← 左侧桌面实时联动 · 返回键退出</string>
     <string name="drawer_stepper_hint">◄ ► 方向键实时微调 · 确认键选预设</string>
     <string name="drawer_back">返回</string>
@@ -301,4 +301,11 @@
     <string name="pin_disabled_toast">应用密码锁已关闭</string>
     <string name="pin_app_locked_toast">已为该应用加锁</string>
     <string name="pin_app_unlocked_toast">已取消该应用锁定</string>
+
+    <string name="memory_boost_title">一键内存加速</string>
+    <string name="memory_boost_desc">安全清理后台缓存进程（自动保护 VPN 与按键辅助）</string>
+    <string name="memory_boost_badge_fmt">可用 %1$d MB</string>
+    <string name="memory_boost_running">正在整理内存与后台缓存…</string>
+    <string name="memory_boost_freed_fmt">已释放 %1$d MB · 当前可用 %2$d / %3$d MB</string>
+    <string name="memory_boost_trimmed_fmt">已整理后台与缓存 · 当前可用 %1$d / %2$d MB</string>
 </resources>
