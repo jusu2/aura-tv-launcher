@@ -422,7 +422,9 @@ internal object OpticalGlass {
         synchronized(this) {
             cachedGrainShader?.let { return it }
             val bmp = Bitmap.createBitmap(GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888)
-            bmp.setPixels(buildGrainPixels(GRAIN_SIZE), 0, GRAIN_SIZE, 0, 0, GRAIN_SIZE, GRAIN_SIZE)
+            if (!RustCore.fillMicroGrainInPlace(bmp)) {
+                bmp.setPixels(buildGrainPixels(GRAIN_SIZE), 0, GRAIN_SIZE, 0, 0, GRAIN_SIZE, GRAIN_SIZE)
+            }
             return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { cachedGrainShader = it }
         }
     }

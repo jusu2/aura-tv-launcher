@@ -291,3 +291,15 @@ class WallpaperSizeTest {
         assertFalse(WallpaperSize.accepted(65535 / t, 2159 / t))
     }
 }
+
+class RustCoreFallbackTest {
+    @Test
+    fun desktopJvmGracefullyFallsBackAcrossAllNativeBridges() {
+        assertFalse(RustCore.available)
+        assertNull(RustCore.lunarFromSolar(29, 1, 2025, 8.0))
+        val (sunHandled, sunResult) = RustCore.sunRiseSet(80, 39.9, 116.4, 480)
+        assertFalse(sunHandled)
+        assertNull(sunResult)
+        assertFalse(RustCore.sampleSystemStats("/data", false, LongArray(5)))
+    }
+}

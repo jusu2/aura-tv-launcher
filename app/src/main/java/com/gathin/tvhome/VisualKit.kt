@@ -694,10 +694,12 @@ object HeroArt {
         d.bounds = saved
         val small = Bitmap.createScaledBitmap(half, W, H, true); half.recycle()
 
+        val out = if (small.isMutable) small else small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() }
+        if (RustCore.heroArtInPlace(out, SATURATION)) return out
         val buf = buffers.get()!!
         val px = buf.px
         val scratch = buf.scratch
-        small.getPixels(px, 0, W, 0, 0, W, H)
+        out.getPixels(px, 0, W, 0, 0, W, H)
         for (i in px.indices) {
             val p = px[i]
             val r = (p ushr 16) and 0xFF; val g = (p ushr 8) and 0xFF; val b = p and 0xFF
@@ -708,7 +710,6 @@ object HeroArt {
                 Math.round(lum + (b - lum) * SATURATION).coerceIn(0, 255)
         }
         repeat(3) { boxBlur(px, scratch, W, H, 2, true); boxBlur(scratch, px, W, H, 2, false) }
-        val out = if (small.isMutable) small else small.copy(Bitmap.Config.ARGB_8888, true).also { small.recycle() }
         out.setPixels(px, 0, W, 0, 0, W, H)
         return out
     }

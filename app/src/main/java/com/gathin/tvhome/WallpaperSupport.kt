@@ -190,6 +190,7 @@ object DockBackdrop {
             source, null, RectF(left, top, WIDTH - left, height - top),
             Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         )
+        if (RustCore.blurBitmapInPlace(result, 2)) return result
         val s = scratch.get()!!.apply { ensure(WIDTH * height) }
         result.getPixels(s.pixels, 0, WIDTH, 0, 0, WIDTH, height)
         repeat(3) {

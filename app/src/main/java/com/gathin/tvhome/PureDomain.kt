@@ -86,6 +86,7 @@ internal object Lunar {
     }
 
     fun fromSolar(dd: Int, mm: Int, yy: Int, tz: Double): IntArray {
+        RustCore.lunarFromSolar(dd, mm, yy, tz)?.let { return it }
         val day = jdFromDate(dd, mm, yy)
         var k = floor((day - 2415021.076998695) / 29.530588853).toInt() + 1
         var monthStart = newMoonDay(k, tz)

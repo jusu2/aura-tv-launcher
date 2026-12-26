@@ -51,6 +51,9 @@ import kotlin.math.tan
 /** Offline NOAA solar sunrise/sunset equations (pure JVM math). */
 object Sun {
     fun riseAndSet(date: LocalDate, latitude: Double, longitude: Double, zone: ZoneId): IntArray? {
+        val offset = zone.rules.getOffset(date.atTime(12, 0)).totalSeconds / 60
+        val (handled, nativeResult) = RustCore.sunRiseSet(date.dayOfYear, latitude, longitude, offset)
+        if (handled) return nativeResult
         val g = 2 * PI / 365 * (date.dayOfYear - 1)
         val eqTime = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g))
         val decl = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g) -
@@ -59,7 +62,6 @@ object Sun {
         val cosHa = cos(Math.toRadians(90.833)) / (cos(lat) * cos(decl)) - tan(lat) * tan(decl)
         if (cosHa > 1 || cosHa < -1) return null
         val ha = Math.toDegrees(acos(cosHa))
-        val offset = zone.rules.getOffset(date.atTime(12, 0)).totalSeconds / 60
         return intArrayOf(
             Math.round(720 - 4 * (longitude + ha) - eqTime + offset).toInt(),
             Math.round(720 - 4 * (longitude - ha) - eqTime + offset).toInt()

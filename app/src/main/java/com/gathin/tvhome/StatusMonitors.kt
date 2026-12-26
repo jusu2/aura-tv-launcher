@@ -40,6 +40,8 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
     private val ioBuf = ByteArray(2048)
     private val statPair = LongArray(2)
     private val memPair = LongArray(2)
+    private val nativeStats = LongArray(5)
+    private val dataPath = Environment.getDataDirectory().absolutePath
     private val sb = StringBuilder(64)
     @Volatile private var running = false
     @Volatile private var generation = 0
@@ -90,14 +92,29 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
 
     /** Returns null when all numeric stats match the last emitted reading (0 String/UI churn while idle). */
     private fun readLineIfChanged(): String? {
-        var cpu = readCpuPercent()
-        if (cpu < 0 && lastEmittedCpu == Int.MIN_VALUE) {
-            try { Thread.sleep(120) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return null }
+        var cpu: Int
+        var availMb: Long
+        var freeBytes: Long
+        if (RustCore.sampleSystemStats(dataPath, procStatDead, nativeStats)) {
+            cpu = computeCpuFromNative(nativeStats)
+            if (cpu < 0 && lastEmittedCpu == Int.MIN_VALUE) {
+                try { Thread.sleep(120) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return null }
+                if (RustCore.sampleSystemStats(dataPath, procStatDead, nativeStats)) {
+                    cpu = computeCpuFromNative(nativeStats)
+                }
+            }
+            availMb = nativeStats[3]
+            freeBytes = nativeStats[4]
+        } else {
             cpu = readCpuPercent()
+            if (cpu < 0 && lastEmittedCpu == Int.MIN_VALUE) {
+                try { Thread.sleep(120) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return null }
+                cpu = readCpuPercent()
+            }
+            availMb = if (readMemAvailAndTotalMb(ioBuf, memPair)) memPair[0] else -1L
+            freeBytes = Environment.getDataDirectory().freeSpace
         }
         if (cpu >= 0) lastSmoothedCpu = smoothCpu(lastSmoothedCpu, cpu)
-        val availMb = if (readMemAvailAndTotalMb(ioBuf, memPair)) memPair[0] else -1L
-        val freeBytes = Environment.getDataDirectory().freeSpace
         val storageTenth = if (freeBytes > 0) Math.round((freeBytes * 10.0) / (1024.0 * 1024.0 * 1024.0)) else -1L
         if (lastSmoothedCpu == lastEmittedCpu && availMb == lastEmittedMemMb && storageTenth == lastEmittedStorageTenth) {
             return null
@@ -116,6 +133,31 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
             sb.append(res.getString(R.string.stats_storage, res.getString(if (gb >= 10) R.string.storage_gb_whole else R.string.storage_gb_decimal, gb)))
         }
         return StatsText.forLocale(sb.toString(), res.configuration.locales[0])
+    }
+
+    private fun computeCpuFromNative(stats: LongArray): Int = when (stats[0]) {
+        RustCore.CPU_MODE_PROC_STAT -> {
+            val total = stats[1]; val idleAll = stats[2]
+            if (cpuTotalPrev < 0) { cpuTotalPrev = total; cpuIdlePrev = idleAll; -1 }
+            else {
+                val dt = total - cpuTotalPrev; val di = idleAll - cpuIdlePrev
+                cpuTotalPrev = total; cpuIdlePrev = idleAll
+                if (dt <= 0) -1 else Math.round((dt - di) * 100.0 / dt).toInt().coerceIn(0, 100)
+            }
+        }
+        RustCore.CPU_MODE_CPUIDLE -> {
+            procStatDead = true
+            val cores = stats[1]; val idle = stats[2]
+            val wall = SystemClock.elapsedRealtime() * 1000L
+            if (cores <= 0) -1
+            else if (idlePrev < 0) { idlePrev = idle; wallPrev = wall; -1 }
+            else {
+                val di = idle - idlePrev; val dw = (wall - wallPrev) * cores
+                idlePrev = idle; wallPrev = wall
+                if (dw <= 0) -1 else Math.round((dw - di) * 100.0 / dw).toInt().coerceIn(0, 100)
+            }
+        }
+        else -> { procStatDead = true; -1 }
     }
 
     private fun readCpuPercent(): Int {

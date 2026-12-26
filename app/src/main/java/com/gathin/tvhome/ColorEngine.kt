@@ -53,8 +53,10 @@ internal object ColorEngine {
             }
             val srcW = sw!!.width; val srcH = sw.height
             if (srcW <= 0 || srcH <= 0) return DEFAULT_WALLPAPER_ACCENT
+            RustCore.extractWallpaperAccent(sw)?.let { return it }
+            val s = scratch.get()!!
             val sampleW = maxOf(1, (srcW * 0.65f).toInt()); val sampleH = maxOf(1, (srcH * 0.55f).toInt())
-            val s = scratch.get()!!.apply { resetBins() }
+            s.resetBins()
             val row = s.ensureRowSlice(sampleW)
             for (gy in 0 until 16) {
                 val py = minOf(srcH - 1, sampleH * gy / 15)
@@ -75,8 +77,11 @@ internal object ColorEngine {
 
     fun extractDominantColor(live: Drawable?): Int {
         if (live == null) return DEFAULT_ICON_FALLBACK
-        val s = scratch.get()!!.apply { resetBins() }
-        rasterize(live, 24, s.tile24)
+        val s = scratch.get()!!
+        val bmp = rasterizeIntoScratch(live, 24, s)
+        RustCore.extractDominantColor(bmp, 24)?.let { return it }
+        s.resetBins()
+        bmp.getPixels(s.tile24, 0, 24, 0, 0, 24, 24)
         for (p in s.tile24) {
             if (Color.alpha(p) < 128) continue
             Color.colorToHSV(p, s.hsv)
@@ -89,7 +94,9 @@ internal object ColorEngine {
     fun extractVividColor(live: Drawable?): Int {
         if (live == null) return DEFAULT_BANNER_FALLBACK
         val s = scratch.get()!!
-        rasterize(live, 12, s.tile12)
+        val bmp = rasterizeIntoScratch(live, 12, s)
+        RustCore.extractVividColor(bmp, 12)?.let { return it }
+        bmp.getPixels(s.tile12, 0, 12, 0, 0, 12, 12)
         var best = DEFAULT_BANNER_FALLBACK; var bestScore = -1f; var r = 0L; var g = 0L; var b = 0L
         for (p in s.tile12) {
             val pr = (p ushr 16) and 0xFF; val pg = (p ushr 8) and 0xFF; val pb = p and 0xFF
@@ -123,12 +130,12 @@ internal object ColorEngine {
     fun extractIconPlate(live: Drawable?, iconShare: Float): IntArray? {
         if (live == null) return null
         val n = 48
-        val d = live.constantState?.newDrawable()?.mutate() ?: live
         val s = scratch.get()!!
-        s.savedBounds.set(d.bounds)
-        val bmp = s.scratchBitmap(); val canvas = s.scratchCanvas()
-        bmp.eraseColor(0)
-        d.setBounds(0, 0, n, n); d.draw(canvas); d.bounds = s.savedBounds
+        val bmp = rasterizeIntoScratch(live, n, s)
+        RustCore.extractIconPlatePacked(bmp, iconShare)?.let { packed ->
+            if (packed == 0L) return null
+            return intArrayOf((packed ushr 32).toInt(), (packed and 0xFFFF_FFFFL).toInt())
+        }
         var topRow = 7; var bottomRow = n - 8
         var a = plateColor(bmp, topRow, n); var b = plateColor(bmp, bottomRow, n)
         if (a == 0 && b != 0) { topRow = 10; a = plateColor(bmp, topRow, n) }
@@ -207,14 +214,13 @@ internal object ColorEngine {
         return Color.HSVToColor(hsv)
     }
 
-    private fun rasterize(live: Drawable, size: Int, out: IntArray) {
+    private fun rasterizeIntoScratch(live: Drawable, size: Int, s: Scratch): Bitmap {
         val d = live.constantState?.newDrawable()?.mutate() ?: live
-        val s = scratch.get()!!
         s.savedBounds.set(d.bounds)
         val bmp = s.scratchBitmap(); val canvas = s.scratchCanvas()
         bmp.eraseColor(0)
         d.setBounds(0, 0, size, size); d.draw(canvas); d.bounds = s.savedBounds
-        bmp.getPixels(out, 0, size, 0, 0, size, size)
+        return bmp
     }
 
     private fun median(values: IntArray, count: Int, buf: IntArray): Int {
