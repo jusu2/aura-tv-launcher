@@ -284,6 +284,7 @@ internal class ClockScene(root: View) {
     private val content: View = root.findViewById(R.id.dreamContent)
     private val ambient: ImageView = root.findViewById(R.id.dreamAmbient)
     private val glow = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT }
+    private val glowColors = IntArray(3)
 
     private var colorIndex = random.nextInt(PALETTE.size)
     private var glowColor = 0
@@ -325,6 +326,11 @@ internal class ClockScene(root: View) {
         handler.removeCallbacksAndMessages(null)
         content.animate().cancel()
         wallpaperGeneration++
+        val layer = ambient.drawable as? LayerDrawable
+        val bmp = (layer?.getDrawable(0) as? BitmapDrawable)?.bitmap
+        ambient.setImageDrawable(null)
+        bmp?.takeUnless { it.isRecycled }?.recycle()
+        wallpaperShown = false
     }
 
     fun useHomeWallpaper(ctx: Context) {
@@ -404,8 +410,6 @@ internal class ClockScene(root: View) {
             glow.setGradientCenter((x + content.width / 2f) / parent.width, (y + content.height / 2f) / parent.height)
         }
     }
-
-    private val glowColors = IntArray(3)
 
     private fun shiftGlow() {
         if (wallpaperShown) return

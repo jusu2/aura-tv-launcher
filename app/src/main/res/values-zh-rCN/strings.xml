@@ -210,7 +210,7 @@
 
     <!-- Floating Settings Drawer (Scheme A) -->
     <string name="drawer_live_badge">实时预览</string>
-    <string name="drawer_subtitle_version">Aura TV · v5.0</string>
+    <string name="drawer_subtitle_version">Aura TV · v5.0.1</string>
     <string name="drawer_footer_hint">← 左侧桌面实时联动 · 返回键退出</string>
     <string name="drawer_stepper_hint">◄ ► 方向键实时微调 · 确认键选预设</string>
     <string name="drawer_back">返回</string>
