@@ -123,6 +123,10 @@ class LauncherSettingsActivity : Activity() {
         drawerPanel = findViewById(R.id.settingsSurface)
         drawerTitle = findViewById(R.id.drawerTitle)
         drawerFooterHint = findViewById(R.id.drawerFooterHint)
+        findViewById<TextView>(R.id.drawerSubtitle)?.text = runCatching {
+            val v = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            if (v.isNotEmpty()) "Aura TV · v$v" else getString(R.string.drawer_subtitle_version)
+        }.getOrElse { getString(R.string.drawer_subtitle_version) }
 
         GlassSurface.apply(drawerPanel, false)
         FocusMotion.install(drawerPanel)
@@ -857,10 +861,18 @@ class LauncherSettingsActivity : Activity() {
 
     private fun hasOnTvChoices(): Boolean = CHOICE_KEYS.any(choices::contains)
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Deterministically release translucent 1080p SwapChain VRAM when user leaves via Home/app switch.
+        if (!closing && !isFinishing) finish()
+    }
+
     override fun onDestroy() {
         GlassSurface.setBackdropObserver(null)
         wallpaperPreviewImage?.setImageDrawable(null)
         SettingsLiveBridge.setOverlayOpen(false)
+        if (::drawerPanel.isInitialized) GlassSurface.detach(drawerPanel)
+        if (::navigator.isInitialized) navigator.clear()
         providerDiscoveryGeneration++
         ioLane.shutdownNow()
         localVideoController?.close()

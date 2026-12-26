@@ -132,6 +132,7 @@ open class AppAdapter internal constructor(
     private var leanbackPackages: Set<String> = HashSet()
     private val items = ArrayList<Entry>()
     private val tileIds = StableTileIds()
+    private val fallbackIcon: Drawable? by lazy(LazyThreadSafetyMode.NONE) { ctx.getDrawable(R.drawable.ic_apps) }
     private val artworkMain = AppExecutors.main()
     @Volatile private var artworkGeneration = 0
     @Volatile private var artworkClosed = false
@@ -532,7 +533,7 @@ open class AppAdapter internal constructor(
             h.icon.visibility = View.GONE; h.label.visibility = View.GONE
         } else {
             h.banner.setImageDrawable(null); h.banner.visibility = View.GONE
-            h.icon.setImageDrawable(e.icon ?: ctx.getDrawable(R.drawable.ic_apps)); h.icon.visibility = View.VISIBLE
+            h.icon.setImageDrawable(e.icon ?: fallbackIcon); h.icon.visibility = View.VISIBLE
             h.label.text = e.label
             h.label.visibility = if (uniformTiles || customStyle == AppCustomizationManager.STYLE_ADAPTIVE_ICON) View.GONE else View.VISIBLE
         }

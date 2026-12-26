@@ -1,8 +1,5 @@
 package com.gathin.tvhome
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -157,20 +154,15 @@ class SculptedClock @JvmOverloads constructor(
     }
     private val transition = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 420; interpolator = Motion.ROW_CURVE
-        addUpdateListener { progress = it.animatedValue as Float; invalidate() }
+        addUpdateListener { progress = it.animatedFraction; invalidate() }
     }
     private val breath = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 1800; interpolator = LinearInterpolator()
         addUpdateListener {
-            val wave = sin(PI * (it.animatedValue as Float)).toFloat()
+            val wave = sin(PI * it.animatedFraction).toFloat()
             val scale = 1f + .016f * wave * wave
             scaleX = scale; scaleY = scale
         }
-        val clearLayer = object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(a: Animator) = clearHardwareLayer()
-            override fun onAnimationCancel(a: Animator) = clearHardwareLayer()
-        }
-        addListener(clearLayer)
     }
 
     private var displayed = ""
@@ -184,8 +176,6 @@ class SculptedClock @JvmOverloads constructor(
         initialized = true
         setText(text, BufferType.NORMAL)
     }
-
-    private fun clearHardwareLayer() { if (layerType != LAYER_TYPE_NONE) setLayerType(LAYER_TYPE_NONE, null) }
 
     fun setMotionEnabled(enabled: Boolean) { motionEnabled = enabled; if (!enabled) settle() }
     fun setTinted(enabled: Boolean) { if (tinted != enabled) { tinted = enabled; invalidate() } }
@@ -239,15 +229,15 @@ class SculptedClock @JvmOverloads constructor(
     override fun onDetachedFromWindow() { settle(); super.onDetachedFromWindow() }
 
     private fun breathe() {
+        // Direct RenderNode 2D scale avoids allocating/destroying a 472 KB hardware FBO on every window focus return.
         if (initialized && motionEnabled && isShown && hasWindowFocus() && ValueAnimator.areAnimatorsEnabled() && !breath.isRunning) {
-            if (layerType != LAYER_TYPE_HARDWARE) setLayerType(LAYER_TYPE_HARDWARE, null)
             breath.start()
         }
     }
 
     private fun settle() {
         if (!initialized) return
-        transition.cancel(); breath.cancel(); clearHardwareLayer()
+        transition.cancel(); breath.cancel()
         scaleX = 1f; scaleY = 1f
         if (progress != 1f) { progress = 1f; invalidate() }
     }
@@ -413,22 +403,24 @@ internal class ClockScene(root: View) {
         }
     }
 
+    private val glowColors = IntArray(3)
+
     private fun shiftGlow() {
         if (wallpaperShown) return
         val from = glowColor
         colorIndex = (colorIndex + 1) % PALETTE.size
         val to = PALETTE[colorIndex]
-        val mix = ArgbEvaluator()
         for (i in 1..GLOW_STEPS) {
-            val f = i.toFloat() / GLOW_STEPS
-            handler.postDelayed({ setGlow(mix.evaluate(f, from, to) as Int) }, i * GLOW_STEP_MS)
+            val mixed = ColorEngine.lerpArgb(from, to, i.toFloat() / GLOW_STEPS)
+            handler.postDelayed({ setGlow(mixed) }, i * GLOW_STEP_MS)
         }
     }
 
     private fun setGlow(color: Int) {
         glowColor = color
         val c = color and 0x00FFFFFF
-        glow.colors = intArrayOf(0x40000000 or c, 0x14000000 or c, c)
+        glowColors[0] = 0x40000000 or c; glowColors[1] = 0x14000000 or c; glowColors[2] = c
+        glow.colors = glowColors
     }
 
     companion object {

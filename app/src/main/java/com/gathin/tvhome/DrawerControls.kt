@@ -243,6 +243,14 @@ internal class SettingsDrawerNavigator(private val density: Float) {
     fun currentPage() = state.current()
     fun isAtRoot() = state.isAtRoot()
 
+    fun clear() {
+        for ((_, v) in pageViews) {
+            v.animate().withEndAction(null).cancel()
+            (v.getTag(R.id.motion_page_x) as? SpringAnimation)?.cancel()
+        }
+        pageViews.clear(); lazyStubs.clear(); lazyBinders.clear(); defaultFocus.clear(); rootTriggers.clear()
+    }
+
     fun navigateTo(target: Page) {
         val from = state.current()
         if (!pageViews.containsKey(target)) {

@@ -416,9 +416,10 @@ open class DockDecoration constructor(
         val poolRy = maxOf(rect.height() * 0.56f, 54f * density)
         val alpha = Math.round(slabOpacityAlpha * lightFactor)
         if (alpha <= 0) return
-        if (lastFilterRgb != currentPoolRgb) {
-            lastFilterRgb = currentPoolRgb
-            poolPaint.colorFilter = LightingColorFilter(0xFF000000.toInt() or currentPoolRgb, 0)
+        val filterKey = if (poolAnimator.isRunning) (currentPoolRgb and 0xF8F8F8) else currentPoolRgb
+        if (lastFilterRgb != filterKey) {
+            lastFilterRgb = filterKey
+            poolPaint.colorFilter = LightingColorFilter(0xFF000000.toInt() or filterKey, 0)
         }
         poolPaint.alpha = alpha
         val blob = ensurePoolBlob()

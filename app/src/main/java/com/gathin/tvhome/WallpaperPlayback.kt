@@ -332,6 +332,8 @@ internal class WallpaperPlayer(
     private var lastReportedMediaActive: Boolean? = null
     private var pendingRecycleTask: Runnable? = null
     private var pendingRecycleBitmap: Bitmap? = null
+    private var pendingBackdropTask: Runnable? = null
+    private var pendingBackdropBitmap: Bitmap? = null
 
     private val image = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -413,7 +415,9 @@ internal class WallpaperPlayer(
     }
 
     private fun publishBackdrop(bitmap: Bitmap?) {
+        val old = dockBackdrop
         dockBackdrop = bitmap; GlassSurface.updateBackdrop(bitmap); backdropListener?.onBackdrop(bitmap)
+        if (old != null && old !== bitmap) scheduleBackdropRecycle(old)
     }
 
     fun playVideo(uriOrPath: String?) {
@@ -548,7 +552,8 @@ internal class WallpaperPlayer(
                 recordShown(file.absolutePath)
                 preferences.edit().putString("last_image", file.absolutePath).apply()
                 lastAccentColor = decoded.accent; colorListener?.onWallpaperColor(decoded.accent)
-                videoSurface?.stop()
+                // Hide SurfaceView so SurfaceFlinger immediately releases video BLAST BufferQueue VRAM.
+                videoSurface?.let { it.stop(); it.visibility = View.GONE }
             }
         }
     }
@@ -557,7 +562,8 @@ internal class WallpaperPlayer(
         mediaGeneration++; restoreAllowed = false; decoder.cancelPending(); videoColors.cancelPending()
         currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null
         recordShown(""); lastAccentColor = 0; publishBackdrop(null); colorListener?.onWallpaperColor(0)
-        videoSurface?.stop(); hideTransitionImage(false, mediaGeneration); cancelPendingRecycle(true)
+        videoSurface?.let { it.stop(); it.visibility = View.GONE }
+        hideTransitionImage(false, mediaGeneration); cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         current?.takeUnless { it.isRecycled }?.recycle(); current = null
         caption.animate().cancel(); caption.text = ""; caption.alpha = 0f
         updateBackdropCoverage(); notifyMediaActive(false)
@@ -618,7 +624,7 @@ internal class WallpaperPlayer(
     fun retainImageForRecreation(): Retained {
         retainedForRecreation = true
         image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null)
-        cancelPendingRecycle(true)
+        cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         return Retained(current, dockBackdrop, lastAccentColor).also { current = null }
     }
 
@@ -663,17 +669,21 @@ internal class WallpaperPlayer(
         mediaGeneration++; restoreNeeded = true; notifyMediaActive(false); publishBackdrop(null)
         videoSurface?.let { it.destroy(); root.removeView(it); videoSurface = null }
         image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null); image.visibility = View.GONE
-        cancelPendingRecycle(true)
+        cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         current?.takeUnless { it.isRecycled }?.recycle(); current = null
         updateBackdropCoverage()
     }
 
     fun close() {
-        active = false; closed = true; backdropListener = null; surfaceStateListener = null; dockBackdrop = null
-        if (!retainedForRecreation) GlassSurface.updateBackdrop(null)
+        active = false; closed = true; backdropListener = null; surfaceStateListener = null
+        val oldBackdrop = dockBackdrop; dockBackdrop = null
+        if (!retainedForRecreation) {
+            GlassSurface.updateBackdrop(null)
+            oldBackdrop?.takeUnless { it.isRecycled }?.recycle()
+        }
         pendingPlayback = null; mediaGeneration++
         image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null)
-        cancelPendingRecycle(true)
+        cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         if (!retainedForRecreation) { current?.takeUnless { it.isRecycled }?.recycle(); current = null }
         mainHandler.removeCallbacksAndMessages(null)
         engine.close(); runCatching { context.unregisterReceiver(wallpaperReceiver) }
@@ -690,13 +700,27 @@ internal class WallpaperPlayer(
         pendingRecycleTask = Runnable {
             val t = pendingRecycleBitmap; pendingRecycleBitmap = null; pendingRecycleTask = null
             if (t != null && t !== current && !t.isRecycled && !isImageHolding(t)) t.recycle()
-        }.also { mainHandler.postDelayed(it, 500) }
+        }.also { mainHandler.postDelayed(it, 180) }
     }
 
     private fun cancelPendingRecycle(now: Boolean) {
         pendingRecycleTask?.let { mainHandler.removeCallbacks(it); pendingRecycleTask = null }
         val p = pendingRecycleBitmap; pendingRecycleBitmap = null
         if (now && p != null && p !== current && !p.isRecycled && !isImageHolding(p)) p.recycle()
+    }
+
+    private fun scheduleBackdropRecycle(bitmap: Bitmap) {
+        cancelPendingBackdropRecycle(true); pendingBackdropBitmap = bitmap
+        pendingBackdropTask = Runnable {
+            val t = pendingBackdropBitmap; pendingBackdropBitmap = null; pendingBackdropTask = null
+            if (t != null && t !== dockBackdrop && !t.isRecycled) t.recycle()
+        }.also { mainHandler.postDelayed(it, 200) }
+    }
+
+    private fun cancelPendingBackdropRecycle(now: Boolean) {
+        pendingBackdropTask?.let { mainHandler.removeCallbacks(it); pendingBackdropTask = null }
+        val p = pendingBackdropBitmap; pendingBackdropBitmap = null
+        if (now && p != null && p !== dockBackdrop && !p.isRecycled) p.recycle()
     }
 
     private fun isImageHolding(t: Bitmap) = (image.drawable as? BitmapDrawable)?.bitmap === t
@@ -726,7 +750,8 @@ internal class WallpaperPlayer(
                     }
                 }
                 val opts = BitmapFactory.Options().apply {
-                    inSampleSize = sample; inMutable = false; inPreferredConfig = Bitmap.Config.HARDWARE
+                    inSampleSize = sample; inMutable = false
+                    inPreferredConfig = if (bitmapConfig == Bitmap.Config.ARGB_8888) Bitmap.Config.HARDWARE else bitmapConfig
                     WallpaperSize.coverScale(srcW / sample, srcH / sample, width, height)?.let {
                         inScaled = true; inDensity = it[0]; inTargetDensity = it[1]
                     }
@@ -759,13 +784,13 @@ internal class WallpaperPlayer(
         private fun makeCaption(ctx: Context, root: FrameLayout): TextView {
             val dp = ctx.resources.displayMetrics.density
             return TextView(ctx).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(0xD9FFFFFF.toInt())
-                setShadowLayer(6 * dp, 0f, dp, 0xCC000000.toInt())
-                isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; maxWidth = (520 * dp).roundToInt()
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setTextColor(0xA6FFFFFF.toInt())
+                setShadowLayer(5 * dp, 0f, dp, 0xCC000000.toInt())
+                isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; maxWidth = (420 * dp).roundToInt()
                 isFocusable = false; alpha = 0f
                 runCatching { typeface = UiFont.get(ctx) }
-                root.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-                    topMargin = (110 * dp).roundToInt(); marginEnd = (62 * dp).roundToInt()
+                root.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
+                    bottomMargin = (14 * dp).roundToInt(); marginEnd = (56 * dp).roundToInt()
                 })
             }
         }

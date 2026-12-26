@@ -187,8 +187,6 @@
     <string name="local_video_plugin_empty">Plugin returned no video wallpapers</string>
     <string name="local_video_plugin_all_cached">All sampled plugin videos are already cached</string>
     <string name="local_video_plugin_too_large">Plugin videos exceed 200 MB cache budget</string>
-    <string name="preset_video_dunhuang_1080p">Dunhuang Shadow Dance (1080p)</string>
-    <string name="preset_video_dunhuang_4k">Dunhuang Shadow Dance (4K Cinema)</string>
     <string name="preset_video_magdalena">Magdalena Bay Sunset Aerial</string>
     <string name="preset_video_california">California Vineyard Sunrise</string>
     <string name="preset_video_oregon">Oregon Lone Ranch Coast</string>
@@ -218,7 +216,7 @@
 
     <!-- Floating Settings Drawer (Scheme A) -->
     <string name="drawer_live_badge">Live Preview</string>
-    <string name="drawer_subtitle_version">Aura TV · v4.3</string>
+    <string name="drawer_subtitle_version">Aura TV · v4.4</string>
     <string name="drawer_footer_hint">← Live desktop preview · Back to close</string>
     <string name="drawer_stepper_hint">◄ ► Fine-tune live · OK Presets</string>
     <string name="drawer_back">Back</string>

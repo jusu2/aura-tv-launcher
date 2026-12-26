@@ -74,6 +74,7 @@ internal class BackdropController(
     private var heroArtKey: String? = null
     private var cachedScrim: Drawable? = null
     private var ambientColor = -1
+    private var ambientStartColor = 0
     private var ambientAnimator: ValueAnimator? = null
     private var ambientTargetColor = 0
 
@@ -275,15 +276,16 @@ internal class BackdropController(
         stopAmbientAnimation(); amb.animate().cancel()
         if (amb.alpha != 1f) amb.animate().alpha(1f).setDuration(180).start()
         if (color == ambientColor) return
-        ambientTargetColor = color; val start = ambientColor
-        ambientAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        ambientTargetColor = color; ambientStartColor = ambientColor
+        val anim = ambientAnimator ?: ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 360
-            addUpdateListener { setAmbientColor(ColorEngine.lerpArgb(start, color, it.animatedFraction)) }
-            start()
+            addUpdateListener { setAmbientColor(ColorEngine.lerpArgb(ambientStartColor, ambientTargetColor, it.animatedFraction)) }
+            ambientAnimator = this
         }
+        anim.start()
     }
 
-    private fun stopAmbientAnimation() { ambientAnimator?.cancel(); ambientAnimator = null }
+    private fun stopAmbientAnimation() { ambientAnimator?.cancel() }
 
     private fun scrimDrawable(): Drawable = cachedScrim ?: run {
         val w = 240; val h = 135

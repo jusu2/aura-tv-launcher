@@ -128,6 +128,15 @@ class SystemStatsMonitorTest {
         assertEquals(40, SystemStatsMonitor.smoothCpu(-1, 40))
         assertEquals(36, SystemStatsMonitor.smoothCpu(20, 60))
     }
+
+    @Test fun parsesProcStatBytesZeroAlloc() {
+        val raw = "cpu  100 10 40 800 20 15 15 0 0 0\ncpu0 50 5 20 400 10 8 7\n".toByteArray(Charsets.US_ASCII)
+        val out = LongArray(2)
+        assertTrue(SystemStatsMonitor.parseProcStatCpuBytes(raw, raw.size, out))
+        assertArrayEquals(longArrayOf(1000L, 820L), out)
+        val bad = "intr 123 456\n".toByteArray(Charsets.US_ASCII)
+        assertFalse(SystemStatsMonitor.parseProcStatCpuBytes(bad, bad.size, out))
+    }
 }
 
 class VpnPillTest {

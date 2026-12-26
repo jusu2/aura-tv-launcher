@@ -50,6 +50,8 @@ class HeaderTintController(
     private val lunarOriginalColor: Int
 ) {
     private var dynamicAccentColor = 0
+    private var sG = 0; private var sP = 0; private var sDiv = 0; private var sDate = 0; private var sLunar = 0
+    private var tG = 0; private var tP = 0; private var tDiv = 0; private var tDate = 0; private var tLunar = 0
     private var animator: ValueAnimator? = null
 
     fun restingGreetingColor(): Int = if (dynamicAccentColor != 0) dynamicAccentColor else greetingOriginalColor
@@ -58,7 +60,7 @@ class HeaderTintController(
     fun apply(accent: Int, animate: Boolean) {
         clockView?.setWallpaperAccent(accent)
         if (animate && accent != 0 && accent == dynamicAccentColor) return
-        animator?.cancel(); animator = null
+        animator?.cancel()
         if (accent == 0) {
             dynamicAccentColor = 0
             applyColors(
@@ -69,35 +71,36 @@ class HeaderTintController(
             )
             return
         }
-        val tG = accent
-        val tP = if (headerWhite) Color.WHITE else ColorEngine.liftTowardsWhite(accent, 0.30f)
-        val tDiv = if (headerWhite) Color.WHITE else (accent and 0x00FFFFFF) or 0x99000000.toInt()
-        val tDate = if (headerWhite) Color.WHITE else ColorEngine.liftTowardsWhite(accent, 0.45f)
-        val tLunar = ColorEngine.liftTowardsWhite(accent, 0.55f)
+        tG = accent
+        tP = if (headerWhite) Color.WHITE else ColorEngine.liftTowardsWhite(accent, 0.30f)
+        tDiv = if (headerWhite) Color.WHITE else (accent and 0x00FFFFFF) or 0x99000000.toInt()
+        tDate = if (headerWhite) Color.WHITE else ColorEngine.liftTowardsWhite(accent, 0.45f)
+        tLunar = ColorEngine.liftTowardsWhite(accent, 0.55f)
 
         if (!animate || dynamicAccentColor == 0) {
             dynamicAccentColor = accent
             applyColors(tG, tP, tDiv, tDate, tLunar, applyCalAlways = false)
             return
         }
-        val sG = greeting?.currentTextColor ?: tG
-        val sP = poetry?.currentTextColor ?: tP
-        val sDiv = (clockDivider?.background as? ColorDrawable)?.color ?: tDiv
-        val sDate = dateView?.currentTextColor ?: tDate
-        val sLunar = lunarDate?.currentTextColor ?: tLunar
+        sG = greeting?.currentTextColor ?: tG
+        sP = poetry?.currentTextColor ?: tP
+        sDiv = (clockDivider?.background as? ColorDrawable)?.color ?: tDiv
+        sDate = dateView?.currentTextColor ?: tDate
+        sLunar = lunarDate?.currentTextColor ?: tLunar
         dynamicAccentColor = accent
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        val anim = animator ?: ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 450
-            addUpdateListener { anim ->
-                val f = anim.animatedFraction
+            addUpdateListener { a ->
+                val f = a.animatedFraction
                 applyColors(
                     ColorEngine.lerpArgb(sG, tG, f), ColorEngine.lerpArgb(sP, tP, f),
                     ColorEngine.lerpArgb(sDiv, tDiv, f), ColorEngine.lerpArgb(sDate, tDate, f),
                     ColorEngine.lerpArgb(sLunar, tLunar, f), applyCalAlways = false
                 )
             }
-            start()
+            animator = this
         }
+        anim.start()
     }
 
     private fun applyColors(g: Int, p: Int, div: Int, date: Int, l: Int, applyCalAlways: Boolean) {

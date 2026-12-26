@@ -459,6 +459,7 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
     private var texture: Bitmap? = null
     private var shader: BitmapShader? = null
     private var cacheBitmap: Bitmap? = null
+    private var cacheCanvas: Canvas? = null
     private var cacheW = 0
     private var cacheH = 0
     private var cacheDirty = true
@@ -475,7 +476,8 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
         })
     }
 
-    private fun releaseCache() {
+    internal fun releaseCache() {
+        cacheCanvas?.setBitmap(null); cacheCanvas = null
         cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
         cacheBitmap = null; cacheW = 0; cacheH = 0; cacheDirty = true
         texture = null; shader = null; texturePaint.shader = null
@@ -549,13 +551,15 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
             cacheBitmap?.takeUnless { it.isRecycled }?.recycle()
             Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { cacheBitmap = it }
         }
-        val c = Canvas(out)
+        val c = (cacheCanvas ?: Canvas().also { cacheCanvas = it }).apply { setBitmap(out) }
+        c.save()
         c.scale(bw.toFloat() / w.toFloat(), bh.toFloat() / h.toFloat())
         localArea.set(0f, 0f, w.toFloat(), h.toFloat())
         if (s != null && bmp != null && !bmp.isRecycled) c.drawRoundRect(localArea, radius, radius, texturePaint)
         c.drawRoundRect(localArea, radius, radius, tint)
         c.drawRoundRect(localArea, radius, radius, topSheen)
         c.drawRoundRect(localArea, radius, radius, grain)
+        c.restore()
         cacheW = w; cacheH = h; cacheDirty = false
         return out
     }
@@ -644,6 +648,13 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
             val surface = GlassSurface(view, fullScreen)
             view.background = surface
             register(surface)
+        }
+
+        fun detach(view: View) {
+            val surface = view.background as? GlassSurface ?: return
+            view.background = null
+            surface.releaseCache()
+            unregister(surface)
         }
     }
 }

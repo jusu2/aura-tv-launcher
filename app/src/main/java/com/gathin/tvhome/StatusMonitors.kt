@@ -16,8 +16,7 @@ import android.os.SystemClock
 import android.os.Trace
 import android.text.style.ReplacementSpan
 import com.gathin.tvhome.core.AppExecutors
-import java.io.BufferedReader
-import java.io.FileReader
+import java.io.FileInputStream
 import java.util.Locale
 
 /** Isolates complete numeric measurements in Hebrew stats strings on TV renderers. */
@@ -31,13 +30,17 @@ object StatsText {
     }
 }
 
-/** Background system-stats reader on shared AppExecutors.io() (0 permanent OS thread, 0 regex churn). */
+/** Zero-churn system-stats reader on shared AppExecutors.io(): raw byte buffer, 0 BufferedReader, 0 idle UI wakeups. */
 class SystemStatsMonitor(context: Context, private val listener: Listener) {
     fun interface Listener { fun onStatsUpdated(line: String) }
 
     private val appContext = context.applicationContext
     private val mainHandler = AppExecutors.main()
     private val worker = LatestTaskExecutor.on(AppExecutors.io())
+    private val ioBuf = ByteArray(2048)
+    private val statPair = LongArray(2)
+    private val memPair = LongArray(2)
+    private val sb = StringBuilder(64)
     @Volatile private var running = false
     @Volatile private var generation = 0
     private var cpuTotalPrev = -1L
@@ -46,6 +49,9 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
     private var idlePrev = -1L
     private var wallPrev = -1L
     private var lastSmoothedCpu = -1
+    private var lastEmittedCpu = Int.MIN_VALUE
+    private var lastEmittedMemMb = -1L
+    private var lastEmittedStorageTenth = -1L
 
     private val pollTask = object : Runnable {
         override fun run() {
@@ -53,10 +59,10 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
             val gen = generation
             worker.executeLatest {
                 if (!running || gen != generation) return@executeLatest
-                val line = readLine()
+                val line = readLineIfChanged()
                 mainHandler.post {
                     if (running && gen == generation) {
-                        listener.onStatsUpdated(line)
+                        if (line != null) listener.onStatsUpdated(line)
                         mainHandler.postDelayed(this, INTERVAL_MS)
                     }
                 }
@@ -69,6 +75,7 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
         running = true
         generation++
         cpuTotalPrev = -1; idlePrev = -1; procStatDead = false
+        lastEmittedCpu = Int.MIN_VALUE; lastEmittedMemMb = -1L; lastEmittedStorageTenth = -1L
         mainHandler.removeCallbacks(pollTask)
         mainHandler.post(pollTask)
     }
@@ -81,23 +88,34 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
         worker.cancelPending()
     }
 
-    private fun readLine(): String {
+    /** Returns null when all numeric stats match the last emitted reading (0 String/UI churn while idle). */
+    private fun readLineIfChanged(): String? {
         var cpu = readCpuPercent()
-        if (cpu < 0) {
-            try { Thread.sleep(150) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return "" }
+        if (cpu < 0 && lastEmittedCpu == Int.MIN_VALUE) {
+            try { Thread.sleep(120) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return null }
             cpu = readCpuPercent()
         }
         if (cpu >= 0) lastSmoothedCpu = smoothCpu(lastSmoothedCpu, cpu)
-        val res = appContext.resources
-        val parts = ArrayList<String>(3)
-        if (lastSmoothedCpu >= 0) parts.add(res.getString(R.string.stats_cpu, lastSmoothedCpu))
-        memUsedOfTotalMb()?.let { parts.add(res.getString(R.string.stats_memory, it[0])) }
+        val availMb = if (readMemAvailAndTotalMb(ioBuf, memPair)) memPair[0] else -1L
         val freeBytes = Environment.getDataDirectory().freeSpace
-        if (freeBytes > 0) {
-            val gb = freeBytes / (1024.0 * 1024.0 * 1024.0)
-            parts.add(res.getString(R.string.stats_storage, res.getString(if (gb >= 10) R.string.storage_gb_whole else R.string.storage_gb_decimal, gb)))
+        val storageTenth = if (freeBytes > 0) Math.round((freeBytes * 10.0) / (1024.0 * 1024.0 * 1024.0)) else -1L
+        if (lastSmoothedCpu == lastEmittedCpu && availMb == lastEmittedMemMb && storageTenth == lastEmittedStorageTenth) {
+            return null
         }
-        return StatsText.forLocale(parts.joinToString("  ·  "), res.configuration.locales[0])
+        lastEmittedCpu = lastSmoothedCpu; lastEmittedMemMb = availMb; lastEmittedStorageTenth = storageTenth
+        val res = appContext.resources
+        sb.setLength(0)
+        if (lastSmoothedCpu >= 0) sb.append(res.getString(R.string.stats_cpu, lastSmoothedCpu))
+        if (availMb >= 0) {
+            if (sb.isNotEmpty()) sb.append("  ·  ")
+            sb.append(res.getString(R.string.stats_memory, availMb))
+        }
+        if (freeBytes > 0) {
+            if (sb.isNotEmpty()) sb.append("  ·  ")
+            val gb = freeBytes / (1024.0 * 1024.0 * 1024.0)
+            sb.append(res.getString(R.string.stats_storage, res.getString(if (gb >= 10) R.string.storage_gb_whole else R.string.storage_gb_decimal, gb)))
+        }
+        return StatsText.forLocale(sb.toString(), res.configuration.locales[0])
     }
 
     private fun readCpuPercent(): Int {
@@ -110,8 +128,9 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
     }
 
     private fun cpuFromProcStat(): Int {
-        val sample = parseProcStatCpuLine(readFirstLine("/proc/stat")) ?: return CPU_UNREADABLE
-        val (total, idleAll) = sample[0] to sample[1]
+        val len = readBytes("/proc/stat", ioBuf)
+        if (len <= 0 || !parseProcStatCpuBytes(ioBuf, len, statPair)) return CPU_UNREADABLE
+        val total = statPair[0]; val idleAll = statPair[1]
         if (cpuTotalPrev < 0) { cpuTotalPrev = total; cpuIdlePrev = idleAll; return -1 }
         val dt = total - cpuTotalPrev; val di = idleAll - cpuIdlePrev
         cpuTotalPrev = total; cpuIdlePrev = idleAll
@@ -123,7 +142,9 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
         for (i in 0 until 8) {
             var any = false
             for (s in 0 until 8) {
-                val t = readFirstLine("/sys/devices/system/cpu/cpu$i/cpuidle/state$s/time")?.trim()?.toLongOrNull() ?: break
+                val n = readBytes("/sys/devices/system/cpu/cpu$i/cpuidle/state$s/time", ioBuf)
+                val t = if (n > 0) parseAsciiLong(ioBuf, 0, n) else -1L
+                if (t < 0) break
                 idle += t; any = true
             }
             if (!any) break
@@ -140,6 +161,8 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
     companion object {
         const val INTERVAL_MS = 10_000L
         private const val CPU_UNREADABLE = -2
+        private val MEM_TOTAL_PREFIX = "MemTotal:".toByteArray(Charsets.US_ASCII)
+        private val MEM_AVAIL_PREFIX = "MemAvailable:".toByteArray(Charsets.US_ASCII)
 
         fun smoothCpu(previous: Int, sample: Int): Int =
             if (previous < 0) sample else Math.round(previous * 0.6f + sample * 0.4f)
@@ -149,67 +172,102 @@ class SystemStatsMonitor(context: Context, private val listener: Listener) {
             if (line == null || !line.startsWith("cpu")) return null
             val n = line.length
             var i = 3
-            while (i < n && line[i] > ' ') i++ // skip rest of label token
-            var total = 0L
-            var idle = 0L
-            var iowait = 0L
-            var field = 0
+            while (i < n && line[i] > ' ') i++
+            var total = 0L; var idle = 0L; var iowait = 0L; var field = 0
             while (i < n && field < 7) {
                 while (i < n && line[i] <= ' ') i++
                 if (i >= n) break
-                var num = 0L
-                val start = i
+                var num = 0L; val start = i
                 while (i < n && line[i] > ' ') {
                     val d = line[i] - '0'
                     if (d !in 0..9) return null
-                    num = num * 10L + d
-                    i++
+                    num = num * 10L + d; i++
                 }
                 if (i == start) break
                 total += num
-                if (field == 3) idle = num
-                else if (field == 4) iowait = num
+                if (field == 3) idle = num else if (field == 4) iowait = num
                 field++
             }
             return if (field >= 4) longArrayOf(total, idle + iowait) else null
         }
 
-        private fun parseFirstLongAfterColon(line: String): Long {
-            val colon = line.indexOf(':')
-            if (colon < 0) return -1L
-            var i = colon + 1
-            val n = line.length
-            while (i < n && line[i] <= ' ') i++
-            if (i >= n) return -1L
-            var num = 0L
-            val start = i
-            while (i < n && line[i] in '0'..'9') {
-                num = num * 10L + (line[i] - '0')
-                i++
-            }
-            return if (i > start) num else -1L
-        }
-
-        private fun memUsedOfTotalMb(): LongArray? {
-            var avail = -1L; var total = -1L
-            runCatching {
-                BufferedReader(FileReader("/proc/meminfo")).use { r ->
-                    while (true) {
-                        val l = r.readLine() ?: break
-                        if (avail < 0 && l.startsWith("MemAvailable:")) {
-                            val kb = parseFirstLongAfterColon(l); if (kb >= 0) avail = kb / 1024
-                        } else if (total < 0 && l.startsWith("MemTotal:")) {
-                            val kb = parseFirstLongAfterColon(l); if (kb > 0) total = kb / 1024
-                        }
-                        if (avail >= 0 && total > 0) break
-                    }
+        internal fun parseProcStatCpuBytes(buf: ByteArray, len: Int, out: LongArray): Boolean {
+            if (len < 10 || buf[0] != 'c'.code.toByte() || buf[1] != 'p'.code.toByte() || buf[2] != 'u'.code.toByte()) return false
+            var lineEnd = 0
+            while (lineEnd < len && buf[lineEnd] != '\n'.code.toByte()) lineEnd++
+            var i = 3
+            while (i < lineEnd && buf[i] > ' '.code.toByte()) i++
+            var total = 0L; var idle = 0L; var iowait = 0L; var field = 0
+            while (i < lineEnd && field < 7) {
+                while (i < lineEnd && buf[i] <= ' '.code.toByte()) i++
+                if (i >= lineEnd) break
+                var num = 0L; val start = i
+                while (i < lineEnd && buf[i] > ' '.code.toByte()) {
+                    val d = (buf[i].toInt() and 0xFF) - '0'.code
+                    if (d !in 0..9) return false
+                    num = num * 10L + d; i++
                 }
+                if (i == start) break
+                total += num
+                if (field == 3) idle = num else if (field == 4) iowait = num
+                field++
             }
-            return if (avail >= 0 && total > 0) longArrayOf(avail, total) else null
+            if (field < 4) return false
+            out[0] = total; out[1] = idle + iowait
+            return true
         }
 
-        private fun readFirstLine(path: String): String? =
-            runCatching { BufferedReader(FileReader(path)).use { it.readLine() } }.getOrNull()
+        private fun readMemAvailAndTotalMb(buf: ByteArray, out: LongArray): Boolean {
+            val len = readBytes("/proc/meminfo", buf)
+            if (len <= 0) return false
+            var avail = -1L; var total = -1L; var pos = 0
+            while (pos < len && (avail < 0 || total < 0)) {
+                var end = pos
+                while (end < len && buf[end] != '\n'.code.toByte()) end++
+                if (total < 0 && matchesPrefix(buf, pos, end, MEM_TOTAL_PREFIX)) {
+                    val kb = parseAsciiLong(buf, pos + MEM_TOTAL_PREFIX.size, end)
+                    if (kb > 0) total = kb / 1024
+                } else if (avail < 0 && matchesPrefix(buf, pos, end, MEM_AVAIL_PREFIX)) {
+                    val kb = parseAsciiLong(buf, pos + MEM_AVAIL_PREFIX.size, end)
+                    if (kb >= 0) avail = kb / 1024
+                }
+                pos = end + 1
+            }
+            if (avail < 0 || total <= 0) return false
+            out[0] = avail; out[1] = total
+            return true
+        }
+
+        private fun matchesPrefix(buf: ByteArray, start: Int, end: Int, prefix: ByteArray): Boolean {
+            if (end - start < prefix.size) return false
+            for (k in prefix.indices) if (buf[start + k] != prefix[k]) return false
+            return true
+        }
+
+        private fun parseAsciiLong(buf: ByteArray, start: Int, end: Int): Long {
+            var i = start
+            while (i < end && buf[i] <= ' '.code.toByte()) i++
+            if (i >= end) return -1L
+            var num = 0L; val digitsStart = i
+            while (i < end) {
+                val d = (buf[i].toInt() and 0xFF) - '0'.code
+                if (d !in 0..9) break
+                num = num * 10L + d; i++
+            }
+            return if (i > digitsStart) num else -1L
+        }
+
+        private fun readBytes(path: String, buf: ByteArray): Int = runCatching {
+            FileInputStream(path).use { input ->
+                var total = 0
+                while (total < buf.size) {
+                    val n = input.read(buf, total, buf.size - total)
+                    if (n <= 0) break
+                    total += n
+                }
+                total
+            }
+        }.getOrDefault(-1)
     }
 }
 

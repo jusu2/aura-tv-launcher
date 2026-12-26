@@ -65,15 +65,35 @@ open class GlassView @JvmOverloads constructor(
     private var glowAlpha = 0x30
     private var targetRgb = 0xFFFFFF
     private var targetAlpha = 0x30
-    private var accentAnimator: ValueAnimator? = null
+    private var startAccentArgb = 0x30FFFFFF
+    private var endAccentArgb = 0x30FFFFFF
     private var sheenProgress = -1f
     private var shaderHeight = -1
     private var shaderColor = 0
     private var glowFilterRgb = -1
+    private val rimColors = IntArray(3)
     private var glowBitmap: Bitmap? = null
     private var glowCacheW = 0
     private var glowCacheH = 0
     private var glowCacheRadius = -1f
+
+    // Reused animator eliminates per-keypress ValueAnimator + 2 listener allocations on D-pad focus moves.
+    private val accentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = Motion.FOCUS_ACCENT_MS.toLong(); interpolator = Motion.DECEL_SOFT
+        addUpdateListener {
+            val mixed = ColorEngine.lerpArgb(startAccentArgb, endAccentArgb, it.animatedFraction)
+            glowAlpha = (mixed ushr 24) and 0xFF; glowRgb = mixed and 0xFFFFFF
+            syncGlowFilter(quantize = true); rim.shader = null; shaderColor = 0
+            rim.color = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(0xFF000000.toInt() or glowRgb, 0.45f)
+            invalidate()
+        }
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(a: Animator) {
+                glowRgb = targetRgb; glowAlpha = targetAlpha
+                syncGlowFilter(quantize = false); syncRimShader(height); invalidate()
+            }
+        })
+    }
 
     private val sheenAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = Motion.SHEEN_SWEEP_MS.toLong(); interpolator = Motion.DECEL_SOFT
@@ -102,30 +122,15 @@ open class GlassView @JvmOverloads constructor(
         val nextAlpha = if (argb == 0) 0x30 else 0x70
         if (nextRgb == targetRgb && nextAlpha == targetAlpha) return
         targetRgb = nextRgb; targetAlpha = nextAlpha
-        accentAnimator?.cancel(); accentAnimator = null
+        if (accentAnimator.isRunning) accentAnimator.cancel()
         if (!animate || !isAttachedToWindow || visibility != VISIBLE) {
             glowRgb = nextRgb; glowAlpha = nextAlpha
-            syncGlowFilter(); syncRimShader(height)
+            syncGlowFilter(quantize = false); syncRimShader(height)
             invalidate(); return
         }
-        val startColor = (glowAlpha shl 24) or glowRgb
-        val endColor = (nextAlpha shl 24) or nextRgb
-        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = Motion.FOCUS_ACCENT_MS.toLong(); interpolator = Motion.DECEL_SOFT
-            addUpdateListener {
-                val mixed = ColorEngine.lerpArgb(startColor, endColor, it.animatedFraction)
-                glowAlpha = (mixed ushr 24) and 0xFF; glowRgb = mixed and 0xFFFFFF
-                syncGlowFilter(); rim.shader = null; shaderColor = 0
-                rim.color = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(0xFF000000.toInt() or glowRgb, 0.45f)
-                invalidate()
-            }
-        }
-        anim.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(a: Animator) {
-                if (accentAnimator === anim) { accentAnimator = null; syncRimShader(height); invalidate() }
-            }
-        })
-        accentAnimator = anim; anim.start()
+        startAccentArgb = (glowAlpha shl 24) or glowRgb
+        endAccentArgb = (nextAlpha shl 24) or nextRgb
+        accentAnimator.start()
     }
 
     fun triggerSheen(animate: Boolean) {
@@ -140,10 +145,10 @@ open class GlassView @JvmOverloads constructor(
     }
 
     fun settleAccent() {
-        cancelSheen(); accentAnimator?.cancel(); accentAnimator = null
+        cancelSheen(); if (accentAnimator.isRunning) accentAnimator.cancel()
         if (glowRgb != targetRgb || glowAlpha != targetAlpha) {
             glowRgb = targetRgb; glowAlpha = targetAlpha
-            syncGlowFilter(); syncRimShader(height)
+            syncGlowFilter(quantize = false); syncRimShader(height)
             invalidate()
         }
     }
@@ -154,28 +159,28 @@ open class GlassView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         rebuildGlowBitmap(w, h)
-        syncGlowFilter()
+        syncGlowFilter(quantize = false)
         syncRimShader(h)
     }
 
-    private fun syncGlowFilter() {
-        if (glowFilterRgb == glowRgb) return
-        glowFilterRgb = glowRgb
-        glowPaint.colorFilter = if (glowRgb == 0xFFFFFF) null else LightingColorFilter(0xFF000000.toInt() or glowRgb, 0)
+    private fun syncGlowFilter(quantize: Boolean) {
+        val key = if (quantize && glowRgb != 0xFFFFFF) (glowRgb and 0xF8F8F8) else glowRgb
+        if (glowFilterRgb == key) return
+        glowFilterRgb = key
+        glowPaint.colorFilter = if (key == 0xFFFFFF) null else LightingColorFilter(0xFF000000.toInt() or key, 0)
     }
 
     private fun syncRimShader(h: Int) {
-        if (h <= 0 || accentAnimator?.isRunning == true) return
+        if (h <= 0 || accentAnimator.isRunning) return
         val midColor = if (glowRgb == 0xFFFFFF) 0xE6FFFFFF.toInt() else 0xFF000000.toInt() or glowRgb
         if (shaderHeight == h && shaderColor == midColor) return
         shaderHeight = h; shaderColor = midColor
-        val topColor = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(midColor, 0.45f)
-        val bottomColor = (midColor and 0x00FFFFFF) or 0x92000000.toInt()
+        rimColors[0] = if (glowRgb == 0xFFFFFF) 0xFFFFFFFF.toInt() else ColorEngine.liftTowardsWhite(midColor, 0.45f)
+        rimColors[1] = midColor
+        rimColors[2] = (midColor and 0x00FFFFFF) or 0x92000000.toInt()
         rim.shader = LinearGradient(
             0f, inset, 0f, maxOf(inset + 1f, h - inset),
-            intArrayOf(topColor, midColor, bottomColor),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
+            rimColors, RIM_STOPS, Shader.TileMode.CLAMP
         )
     }
 
@@ -216,7 +221,7 @@ open class GlassView @JvmOverloads constructor(
             fullBounds.set(0f, 0f, w.toFloat(), h.toFloat())
             canvas.drawBitmap(bmp, null, fullBounds, glowPaint)
         }
-        if (rim.shader == null && accentAnimator?.isRunning != true) syncRimShader(h)
+        if (rim.shader == null && !accentAnimator.isRunning) syncRimShader(h)
         canvas.drawRoundRect(rect, radius, radius, rim)
 
         if (sheenProgress in 0f..<1f && rect.width() > 0f && rect.height() > 0f) {
@@ -233,6 +238,7 @@ open class GlassView @JvmOverloads constructor(
     companion object {
         private const val INSET_DP = 6f
         private const val GLOW_RINGS = 4
+        private val RIM_STOPS = floatArrayOf(0f, 0.45f, 1f)
     }
 }
 
@@ -498,15 +504,16 @@ class FocusHighlight(
     private val density = root.resources.displayMetrics.density
     private val pad = paddingDp * density
     private val rect = Rect()
-    private val anchor = FocusAnchor()
-    private val springX = SpringAnimation(glass, object : FloatPropertyCompat<View>("focusContentX") {
-        override fun getValue(v: View) = v.translationX - anchor.shiftX
-        override fun setValue(v: View, value: Float) { v.translationX = value + anchor.shiftX }
-    }).also { Motion.configureFocusHighlight(it, overshoot, advancedEffects, reduced) }
-    private val springY = SpringAnimation(glass, object : FloatPropertyCompat<View>("focusContentY") {
-        override fun getValue(v: View) = v.translationY - anchor.shiftY
-        override fun setValue(v: View, value: Float) { v.translationY = value + anchor.shiftY }
-    }).also { Motion.configureFocusHighlight(it, overshoot, advancedEffects, reduced) }
+    internal val anchor = FocusAnchor()
+    private val springX = SpringAnimation(this, CONTENT_X_PROP)
+        .also { Motion.configureFocusHighlight(it, overshoot, advancedEffects, reduced) }
+    private val springY = SpringAnimation(this, CONTENT_Y_PROP)
+        .also { Motion.configureFocusHighlight(it, overshoot, advancedEffects, reduced) }
+
+    internal fun contentTranslationX(): Float = glass.translationX - anchor.shiftX
+    internal fun setContentTranslationX(value: Float) { glass.translationX = value + anchor.shiftX }
+    internal fun contentTranslationY(): Float = glass.translationY - anchor.shiftY
+    internal fun setContentTranslationY(value: Float) { glass.translationY = value + anchor.shiftY }
 
     private var card: View? = null
     private var scale = 1f
@@ -591,6 +598,17 @@ class FocusHighlight(
     }
 
     override fun close() { hide(false); grid.removeOnScrollListener(scroll); grid.removeOnLayoutChangeListener(layout) }
+
+    companion object {
+        private val CONTENT_X_PROP = object : FloatPropertyCompat<FocusHighlight>("focusContentX") {
+            override fun getValue(h: FocusHighlight) = h.contentTranslationX()
+            override fun setValue(h: FocusHighlight, v: Float) = h.setContentTranslationX(v)
+        }
+        private val CONTENT_Y_PROP = object : FloatPropertyCompat<FocusHighlight>("focusContentY") {
+            override fun getValue(h: FocusHighlight) = h.contentTranslationY()
+            override fun setValue(h: FocusHighlight, v: Float) = h.setContentTranslationY(v)
+        }
+    }
 }
 
 /** Shared launch transition (card-origin clip reveal when anchored) and press feedback helpers. */
