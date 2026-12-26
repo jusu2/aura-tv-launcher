@@ -7,9 +7,6 @@ import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.glass.UiFont
 import com.gathin.tvhome.Config
-import com.gathin.tvhome.R
-import com.gathin.tvhome.RustCore
-import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions

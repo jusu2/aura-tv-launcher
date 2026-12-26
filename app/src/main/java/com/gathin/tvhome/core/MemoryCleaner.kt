@@ -139,6 +139,11 @@ object MemoryCleaner {
                 ComponentName.unflattenFromString(entry)?.packageName?.let(::add)
             }
         }
+        // Protect whichever TV keyboard / IME is currently active (Leanback, Gboard, Sogou, iFlytek, etc.).
+        runCatching {
+            val ime = Settings.Secure.getString(app.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ime?.let(ComponentName::unflattenFromString)?.packageName?.let(::add)
+        }
         runCatching {
             val sp = app.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
             sp.getString(UniversalWallpaperEngine.KEY_PLUGIN_COMPONENT, null)

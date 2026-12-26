@@ -2,7 +2,6 @@ package com.gathin.tvhome.platform
 
 import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.MainActivity
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -10,27 +9,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LightingColorFilter
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.Toast
@@ -40,8 +27,6 @@ import java.util.Locale
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.InputsRequestActivity
 import com.gathin.tvhome.R
-import com.gathin.tvhome.SystemSettings
-
 
 /** Vendor source numbers for passthrough inputs, such as Xiaomi's EXTSRC_PLAY route. */
 object InputSources {

@@ -36,8 +36,8 @@ Lcom/gathin/tvhome/motion/TileMotion;
 HSPLcom/gathin/tvhome/motion/TileMotion;->moveTo(FZ)V
 HSPLcom/gathin/tvhome/motion/TileMotion;->impulse(IIZ)V
 HSPLcom/gathin/tvhome/motion/TileMotion;->bump(IIZ)V
-HSPLcom/gathin/tvhome/motion/TileMotion;->apply(F)V
-HSPLcom/gathin/tvhome/motion/TileMotion;->applyTilt()V
+HSPLcom/gathin/tvhome/motion/TileMotion;->apply*(F)V
+HSPLcom/gathin/tvhome/motion/TileMotion;->applyTilt*()V
 Lcom/gathin/tvhome/motion/FocusHighlight;
 HSPLcom/gathin/tvhome/motion/FocusHighlight;->focus(Landroid/view/View;FF)I
 HSPLcom/gathin/tvhome/motion/FocusHighlight;->fit()V
@@ -64,7 +64,8 @@ Lcom/gathin/tvhome/home/TopBarController;
 Lcom/gathin/tvhome/wallpaper/BackdropController;
 Lcom/gathin/tvhome/wallpaper/WallpaperPlayer;
 Lcom/gathin/tvhome/SculptedClock;
-HSPLcom/gathin/tvhome/SculptedClock;->onDraw(Landroid/graphics/Canvas;)V
-Lcom/gathin/tvhome/settings/DrawerPageNavigator;
+Lcom/gathin/tvhome/SculptedClock$Digit;
+HSPLcom/gathin/tvhome/SculptedClock$Digit;->draw(Landroid/graphics/Canvas;Ljava/lang/CharSequence;IIFIIILandroid/graphics/Paint;)V
+Lcom/gathin/tvhome/settings/SettingsDrawerNavigator;
 Lcom/gathin/tvhome/settings/GlassSwitchView;
 Lcom/gathin/tvhome/settings/InlineStepperTrackView;

@@ -2,15 +2,12 @@ package com.gathin.tvhome.library
 
 import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.cards.Cards
-import com.gathin.tvhome.AppAdapter
 import com.gathin.tvhome.ArtworkBudget
-import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.glass.GlassView
-import com.gathin.tvhome.glass.UiFont
 import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.motion.FocusHighlight
 import com.gathin.tvhome.motion.FocusMotion
@@ -644,7 +641,7 @@ class AppLibraryDialog(
         }
         highlight = glow
         shelfLayout.addView(glow, FrameLayout.LayoutParams(dp(144), dp(180)))
-        libraryHighlight = FocusHighlight(shelfLayout, list, glow, animations, reducedMotion, animations && !reducedMotion, false, 20, false, 6f)
+        libraryHighlight = FocusHighlight(shelfLayout, list, glow, animations, reducedMotion, animations && !reducedMotion, false, 20, false, 10f)
         panel.addView(shelfLayout, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val target = apps.indexOfFirst { it.activityInfo.packageName == selectedPackage }

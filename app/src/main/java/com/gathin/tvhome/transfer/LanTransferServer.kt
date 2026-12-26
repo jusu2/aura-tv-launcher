@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import com.gathin.tvhome.Config
+import com.gathin.tvhome.core.AppExecutors
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -79,13 +80,16 @@ internal class LanTransferServer(
     private fun acceptLoop(ss: ServerSocket) {
         while (!closed && !ss.isClosed) {
             val client = try { ss.accept() } catch (_: IOException) { break }
-            try {
-                client.soTimeout = SOCKET_TIMEOUT_MS
-                handleClient(client)
-            } catch (e: Throwable) {
-                if (!closed) Log.w(TAG, "Client handling error: ${e.message}")
-            } finally {
-                runCatching { client.close() }
+            // Dispatch each socket off the accept loop so speculative browser pre-connects never block active uploads.
+            AppExecutors.network().execute {
+                try {
+                    client.soTimeout = SOCKET_TIMEOUT_MS
+                    handleClient(client)
+                } catch (e: Throwable) {
+                    if (!closed) Log.w(TAG, "Client handling error: ${e.message}")
+                } finally {
+                    runCatching { client.close() }
+                }
             }
         }
     }

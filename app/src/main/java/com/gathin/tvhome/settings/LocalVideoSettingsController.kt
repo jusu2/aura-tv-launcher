@@ -2,47 +2,20 @@ package com.gathin.tvhome.settings
 
 import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.LauncherSettingsActivity
-import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
-import android.graphics.Outline
-import android.os.Build
-import android.os.Bundle
-import android.provider.Settings
-import android.view.KeyEvent
-import android.view.SoundEffectConstants
-import android.view.View
-import android.view.ViewGroup
-import android.view.ViewOutlineProvider
-import android.widget.EditText
-import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
-import com.gathin.tvhome.core.MemoryCleaner
 import com.gathin.tvhome.core.postIfAlive
-import com.gathin.tvhome.library.AppPinLock
-import com.gathin.tvhome.transfer.LanTransferDialog
 import java.io.File
-import java.util.Locale
 
-/**
- * Floating right-side liquid-glass Settings drawer (Scheme A).
- * Keeps the left 60% of the TV desktop visible for zero-recreate real-time preview of Dock glass,
- * tile corner radius, and wallpaper changes, with lazy ViewStub subpages and inline D-pad steppers.
- */
-import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.wallpaper.LocalVideoWallpaperManager
 import com.gathin.tvhome.wallpaper.PluginWallpaperManager
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
-
 
 /**
  * Owns the local dynamic video wallpaper manager UI flows inside LauncherSettingsActivity,

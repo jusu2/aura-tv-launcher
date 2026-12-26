@@ -4,7 +4,6 @@ import com.gathin.tvhome.ClockScene
 import com.gathin.tvhome.RustCore
 import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.Config
-import com.gathin.tvhome.R
 import com.gathin.tvhome.Sun
 import android.content.Context
 import android.graphics.Bitmap

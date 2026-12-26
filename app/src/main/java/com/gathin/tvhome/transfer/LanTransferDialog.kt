@@ -145,7 +145,7 @@ internal object LanTransferDialog {
             setContentView(wrapper)
             setCancelable(true)
             window?.apply {
-                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 setDimAmount(0.68f)
             }
             setOnDismissListener { server.close() }

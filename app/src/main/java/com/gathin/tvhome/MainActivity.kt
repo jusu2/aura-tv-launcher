@@ -677,6 +677,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onResume() {
         super.onResume()
+        Motion.syncDisplayRefreshRate(this)
         if (!SettingsLiveBridge.isOverlayOpen() && depthProgress > 0.001f) setOverlayDepth(false)
         val currentRev = settingsRevision()
         if (Config.settingsChanged(settingsRevision, currentRev)) {

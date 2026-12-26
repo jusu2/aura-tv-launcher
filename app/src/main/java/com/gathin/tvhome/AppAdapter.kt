@@ -8,17 +8,14 @@ import com.gathin.tvhome.library.LibraryApps
 import com.gathin.tvhome.motion.LaunchMotion
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.TileMotion
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
-import android.content.res.Resources
 import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings

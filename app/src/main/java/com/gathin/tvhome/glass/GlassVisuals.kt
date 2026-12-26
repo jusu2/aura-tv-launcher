@@ -219,6 +219,9 @@ open class GlassView @JvmOverloads constructor(
             sp.color = Math.round(52f * t * t) shl 24
             sc.drawRoundRect(left - o, top + dropY - o * 0.4f, right + o, bottom + dropY + o * 0.8f, radius + o, radius + o, sp)
         }
+        // Punch out card interior so shifted downward shadow never bleeds over the top edge of card artwork.
+        val punch = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
+        sc.drawRoundRect(left, top, right, bottom, radius, radius, punch)
 
         glowBitmap = bmp; shadowBitmap = shadow
         glowCacheW = w; glowCacheH = h; glowCacheRadius = radius

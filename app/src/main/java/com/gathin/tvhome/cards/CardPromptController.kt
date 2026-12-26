@@ -1,25 +1,9 @@
 package com.gathin.tvhome.cards
 
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
-import android.os.Handler
-import android.provider.Settings
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -29,19 +13,13 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
-import androidx.dynamicanimation.animation.FloatPropertyCompat
-import androidx.dynamicanimation.animation.SpringAnimation
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.postIfAlive
-import java.util.Calendar
-import java.util.Locale
-import java.util.function.IntConsumer
 
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
 import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.motion.FocusMotion
-import com.gathin.tvhome.motion.Motion
 
 /** Owns module-card approval prompts and the Module Cards management dropdown. */
 internal class CardPromptController(

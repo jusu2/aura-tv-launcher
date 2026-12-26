@@ -3,13 +3,7 @@ package com.gathin.tvhome.wallpaper
 import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.R
 import android.animation.ValueAnimator
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LightingColorFilter
@@ -19,28 +13,13 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.media.tv.TvContract
-import android.media.tv.TvInputInfo
-import android.media.tv.TvInputManager
-import android.net.Uri
-import android.os.Bundle
 import android.os.Handler
 import android.util.Log
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.PopupWindow
-import android.widget.Toast
 import com.gathin.tvhome.core.AppExecutors
-import java.util.Locale
 
-/**
- * Owns non-wallpaper backdrop layers (ambient app glow, time-of-day sky, cinematic blurred artwork,
- * and readability scrim) with hardware-safe dithering so mode switches need no activity recreation.
- */
 import com.gathin.tvhome.AppAdapter
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.glass.ColorEngine
@@ -49,6 +28,10 @@ import com.gathin.tvhome.glass.SkyView
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
 
+/**
+ * Owns non-wallpaper backdrop layers (ambient app glow, time-of-day sky, cinematic blurred artwork,
+ * and readability scrim) with hardware-safe dithering so mode switches need no activity recreation.
+ */
 internal class BackdropController(
     private val context: Context,
     private val handler: Handler,

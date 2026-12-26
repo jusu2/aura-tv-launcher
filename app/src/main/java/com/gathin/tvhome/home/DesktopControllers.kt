@@ -5,10 +5,8 @@ import com.gathin.tvhome.LaunchActions
 import com.gathin.tvhome.platform.VpnBadge
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -23,13 +21,10 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.Window
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.dynamicanimation.animation.FloatPropertyCompat
@@ -42,7 +37,6 @@ import java.util.function.IntConsumer
 
 import com.gathin.tvhome.AppAdapter
 import com.gathin.tvhome.Config
-import com.gathin.tvhome.HomeSettingsActivity
 import com.gathin.tvhome.LastOpened
 import com.gathin.tvhome.Lunar
 import com.gathin.tvhome.Order
@@ -50,8 +44,8 @@ import com.gathin.tvhome.R
 import com.gathin.tvhome.SculptedClock
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.ColorEngine
-import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.OpticalGlass
+import com.gathin.tvhome.library.AppPinLock
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
 import com.gathin.tvhome.platform.NetworkStatus
@@ -158,7 +152,7 @@ internal class TopBarController(
         fun openLibraryFromVpnPill()
     }
 
-    private data class ResolvedTopApp(val launch: Intent, val logo: Drawable, val label: CharSequence)
+    private data class ResolvedTopApp(val pkg: String, val launch: Intent, val logo: Drawable, val label: CharSequence)
 
     private val lunar = cfg.lunarDate
     private val lunarOffset = Lunar.offsetFor(cfg.lunarUtcOffset, Locale.getDefault())
@@ -220,7 +214,7 @@ internal class TopBarController(
                 } ?: base
                 runCatching {
                     val info = pm.getApplicationInfo(pkg, 0)
-                    ResolvedTopApp(launch, info.loadIcon(pm), info.loadLabel(pm))
+                    ResolvedTopApp(pkg, launch, info.loadIcon(pm), info.loadLabel(pm))
                 }.getOrNull()
             }
             if (resolved.isEmpty()) return@execute
@@ -233,7 +227,11 @@ internal class TopBarController(
                         setCompoundDrawablesRelative(item.logo, null, null, null)
                         compoundDrawableTintList = null
                         contentDescription = item.label
-                        setOnClickListener { host.open(Intent(item.launch)) }
+                        setOnClickListener {
+                            AppPinLock.guardLaunch(activity, item.pkg, item.label.toString()) {
+                                host.open(Intent(item.launch))
+                            }
+                        }
                         setOnKeyListener(pillKeys)
                     }
                     topButtons.addView(button, maxOf(0, topButtons.indexOfChild(if (rtlMenu) btnVpn else btnWifi)))

@@ -1,15 +1,18 @@
-# Aura TV Launcher (v5.2)
+# Aura TV Launcher (v7.0.1)
 
-Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, translucent Liquid Glass UI, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
+Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, translucent Liquid Glass UI, curated icon styling, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
 
 ## Core Engineering Highlights
 
-- **Zero Heavy Frameworks (~1.35 MB Dual-ABI APK)**: No Compose, Coroutines, Hilt, OkHttp, Glide, ZXing, or Gson — only `androidx.recyclerview` and `androidx.dynamicanimation`, R8-minified with `-Xlambdas=indy` and an embedded Android 14 ART Baseline Profile (`assets/dexopt/baseline.prof`).
+- **Zero Heavy Frameworks (~1.4 MB Dual-ABI APK)**: No Compose, Coroutines, Hilt, OkHttp, Glide, ZXing, or Gson — only `androidx.recyclerview` and `androidx.dynamicanimation`, R8-minified with `-Xlambdas=indy` and a bytecode-verified Android 14 ART Baseline Profile (`assets/dexopt/baseline.prof`).
+- **11-Domain Modular Architecture**: Cleanly separated into `motion/`, `glass/`, `icons/`, `wallpaper/`, `home/`, `settings/`, `platform/`, `cards/`, `library/`, `core/`, and `transfer/` while preserving all AndroidManifest entrypoints and `RustCore` JNI signatures in root `com.gathin.tvhome`.
+- **Global Unified Motion Engine (`com.gathin.tvhome.motion`)**: Hardware refresh-rate adaptive physics (`DisplayRefreshProfile`: `LOW_30HZ` / `STANDARD_60HZ` / `HIGH_120HZ` synced on launch & AFR resume), harmonic spring lock, and zero-`.withLayer()` `MotionTransitions` with zero hardcoded durations outside `motion/`.
+- **Curated Tile & Icon Engine (`com.gathin.tvhome.icons.TileArtworkEngine`)**: Apple-style squircle masking, optical bounding-box normalization, 4 live global/per-app styles (Liquid Glass, Studio Brand Plate, Original 16:9 Banner, Minimal Floating), full `0..50 dp` corner radius range, and a live-preview Edit App dialog.
 - **Single-Source-of-Truth Rust Native Core (`libaura_engine.so`)**:
   - Zero EGL contexts, zero extra threads, links only `libjnigraphics.so`, `libdl.so`, `libc.so` (`armeabi-v7a` 227 KB / `arm64-v8a` 328 KB).
   - `pixel`: True 0-alloc `thread_local!` in-place 3-pass box blur (`DockBackdrop`), Rec.709 `HeroArt` saturation + blur, and 64×64 dual-polarity `OpticalGlass` micro-grain.
   - `color`: Zero-copy `AndroidBitmap_lockPixels` palette & icon-plate extraction supporting both `RGBA_8888` and `RGB_565` natively.
-  - `telemetry`: Zero-heap Linux POSIX `/proc/stat`, `cpuidle`, `/proc/meminfo`, and `statvfs` sampling.
+  - `telemetry`: Zero-heap Linux POSIX `/proc/stat`, `cpuidle`, `/proc/meminfo`, and `statvfs` sampling (also backing honest, zero-fake-metrics `MemoryCleaner`).
 - **Anti-Brick Safety & Auto Hardware Tiering**:
   - `SafeModeGuard` (Direct-Boot-safe Device Protected Storage): detects 3 consecutive startup crashes within 20s and automatically drops into Safe Mode (plain app grid + one-click reset/recovery pill) so a TV can never boot-loop.
   - `DeviceTier`: automatically classifies low-RAM (`≤ 1.5 GB`) boxes to lightweight defaults while preserving full springs and Liquid Glass on standard/high-RAM TVs.

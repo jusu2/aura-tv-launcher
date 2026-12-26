@@ -12,7 +12,6 @@ import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.glass.TileRimDrawable
 import com.gathin.tvhome.library.LibraryApps
 import com.gathin.tvhome.motion.FocusMotion
-import com.gathin.tvhome.motion.LaunchMotion
 import com.gathin.tvhome.motion.Motion
 import android.app.Activity
 import android.app.Dialog
