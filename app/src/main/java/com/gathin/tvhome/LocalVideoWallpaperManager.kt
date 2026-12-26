@@ -42,8 +42,10 @@ internal object LocalVideoWallpaperManager {
     }
 
     val PRESETS = listOf(
+        Preset("dunhuang_zhaoying_1080p", R.string.preset_video_dunhuang_1080p, 36, "https://github.com/jusu2/aura-tv-launcher/releases/download/v4.4/dunhuang_zhaoying_1080p_loop.mp4"),
         Preset("magdalena_sunset", R.string.preset_video_magdalena, 7, "https://aebcs-cdn-prod-na.services.firetv.amazon.dev/content/FHD/content-82f845c1-85ae-4eba-b57a-7860f1e8e998.mp4"),
         Preset("california_sunrise", R.string.preset_video_california, 9, "https://github.com/glouel/AerialCommunity/releases/download/mw2-1080p-h264/video_inspire_california_vineyard_sierra-mar_sunrise_110.1080-h264.mov"),
+        Preset("dunhuang_zhaoying_4k", R.string.preset_video_dunhuang_4k, 76, "https://github.com/jusu2/aura-tv-launcher/releases/download/v4.4/dunhuang_zhaoying_4k_loop.mp4"),
         Preset("oregon_beach", R.string.preset_video_oregon, 16, "https://github.com/glouel/AerialCommunity/releases/download/mw2-1080p-h264/video_inspire_oregon_lone-ranch-beach_00015.1080-h264.mov"),
         Preset("las_vegas_night", R.string.preset_video_vegas, 22, "https://github.com/glouel/AerialCommunity/releases/download/mw2-1080p-h264/video_inspire_nevada_lasvegas_northstrip_021.1080-h264.mov"),
         Preset("miami_sunset", R.string.preset_video_miami, 33, "https://github.com/glouel/AerialCommunity/releases/download/mw2-1080p-h264/video_inspire_florida_miami_brickell_sunset_00036.1080-h264.mov"),

@@ -181,6 +181,8 @@
     <string name="local_video_plugin_empty">插件未返回可用的视频壁纸</string>
     <string name="local_video_plugin_all_cached">插件当前抽样到的视频均已缓存在本地</string>
     <string name="local_video_plugin_too_large">插件视频体积超出 200 MB 缓存或 250 MB 空间红线</string>
+    <string name="preset_video_dunhuang_1080p">敦煌·照影 · 莫高流光（1080p）</string>
+    <string name="preset_video_dunhuang_4k">敦煌·照影 · 莫高流光（4K 影院版）</string>
     <string name="preset_video_magdalena">马格达莱纳湾日落航拍</string>
     <string name="preset_video_california">加州酒庄山谷日出</string>
     <string name="preset_video_oregon">俄勒冈海岸礁石浪涛</string>
