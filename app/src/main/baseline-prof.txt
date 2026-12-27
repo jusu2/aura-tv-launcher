@@ -1,4 +1,4 @@
-# Surgical ART Baseline Profile for Aura TV Launcher (v7.3 Visual Craft & Adaptive Typography)
+# Surgical ART Baseline Profile for Aura TV Launcher (v7.4 Unified State & Prefs Architecture)
 # Targets only verified cold-start, D-pad navigation, render hot paths, and Settings Drawer
 # without bloating 2 GB TV mmap page cache with cold error/setup branches.
 
@@ -13,6 +13,8 @@ PLcom/gathin/tvhome/Config$Companion;->load(Landroid/content/Context;)Lcom/gathi
 Lcom/gathin/tvhome/core/AppExecutors;
 PLcom/gathin/tvhome/core/AppExecutors;->io()Ljava/util/concurrent/ExecutorService;
 PLcom/gathin/tvhome/core/AppExecutors;->main()Landroid/os/Handler;
+Lcom/gathin/tvhome/core/LauncherPrefs;
+Lcom/gathin/tvhome/core/DesktopBridge;
 
 # MainActivity startup & D-pad focus path
 Lcom/gathin/tvhome/MainActivity;
@@ -74,6 +76,7 @@ Lcom/gathin/tvhome/glass/GlassHud;
 Lcom/gathin/tvhome/glass/GlassPopupMenu;
 Lcom/gathin/tvhome/platform/AppLaunchRouter;
 Lcom/gathin/tvhome/library/AppCatalog;
+Lcom/gathin/tvhome/library/AppArtworkLoader;
 
 # Hero shelf, header, wallpaper & settings drawer
 Lcom/gathin/tvhome/home/HeroShelfController;
@@ -81,6 +84,7 @@ HSPLcom/gathin/tvhome/home/HeroShelfController;->showHero(*)V
 Lcom/gathin/tvhome/home/TopBarController;
 Lcom/gathin/tvhome/wallpaper/BackdropController;
 Lcom/gathin/tvhome/wallpaper/WallpaperPlayer;
+Lcom/gathin/tvhome/wallpaper/WallpaperSessionTracker;
 Lcom/gathin/tvhome/SculptedClock;
 Lcom/gathin/tvhome/SculptedClock$Digit;
 HSPLcom/gathin/tvhome/SculptedClock$Digit;->draw(Landroid/graphics/Canvas;Ljava/lang/CharSequence;IIFIIILandroid/graphics/Paint;)V

@@ -335,54 +335,65 @@ class SettingsDrawerNavigatorTest {
     }
 }
 
-class SettingsLiveBridgeTest {
+class DesktopBridgeTest {
     @After fun tearDown() {
-        SettingsLiveBridge.register(null)
-        repeat(10) { SettingsLiveBridge.releaseOverlay() }
+        com.gathin.tvhome.core.DesktopBridge.resetForTests()
     }
 
-    @Test fun notifiesRegisteredListenerAndStopsAfterUnregister() {
+    @Test fun notifiesRegisteredHostAndStopsAfterUnregister() {
         val calls = AtomicInteger()
-        val listener = SettingsLiveBridge.Listener { calls.incrementAndGet() }
+        val host = com.gathin.tvhome.core.DesktopBridge.Host { calls.incrementAndGet() }
 
-        SettingsLiveBridge.register(listener)
-        SettingsLiveBridge.notifyChanged()
+        com.gathin.tvhome.core.DesktopBridge.registerHost(host)
+        com.gathin.tvhome.core.DesktopBridge.notifySettingsChanged()
         assertEquals(1, calls.get())
 
-        SettingsLiveBridge.unregister(listener)
-        SettingsLiveBridge.notifyChanged()
+        com.gathin.tvhome.core.DesktopBridge.unregisterHost(host)
+        com.gathin.tvhome.core.DesktopBridge.notifySettingsChanged()
         assertEquals(1, calls.get())
     }
 
-    @Test fun unregisterDoesNotClearNewerListener() {
+    @Test fun unregisterDoesNotClearNewerHost() {
         val firstCalls = AtomicInteger()
         val secondCalls = AtomicInteger()
-        val first = SettingsLiveBridge.Listener { firstCalls.incrementAndGet() }
-        val second = SettingsLiveBridge.Listener { secondCalls.incrementAndGet() }
+        val first = com.gathin.tvhome.core.DesktopBridge.Host { firstCalls.incrementAndGet() }
+        val second = com.gathin.tvhome.core.DesktopBridge.Host { secondCalls.incrementAndGet() }
 
-        SettingsLiveBridge.register(first)
-        SettingsLiveBridge.register(second)
-        SettingsLiveBridge.unregister(first)
+        com.gathin.tvhome.core.DesktopBridge.registerHost(first)
+        com.gathin.tvhome.core.DesktopBridge.registerHost(second)
+        com.gathin.tvhome.core.DesktopBridge.unregisterHost(first)
 
-        SettingsLiveBridge.notifyChanged()
+        com.gathin.tvhome.core.DesktopBridge.notifySettingsChanged()
         assertEquals(0, firstCalls.get())
         assertEquals(1, secondCalls.get())
     }
 
+    @Test fun routesWallpaperRotateRequestWithUserInitiatedFlag() {
+        assertFalse(com.gathin.tvhome.core.DesktopBridge.requestRotateWallpaper(userInitiated = true))
+        val flags = ArrayList<Boolean>()
+        com.gathin.tvhome.core.DesktopBridge.registerHost(object : com.gathin.tvhome.core.DesktopBridge.Host {
+            override fun onLiveSettingsChanged() = Unit
+            override fun onRotateWallpaperRequested(userInitiated: Boolean) { flags.add(userInitiated) }
+        })
+        assertTrue(com.gathin.tvhome.core.DesktopBridge.requestRotateWallpaper(userInitiated = true))
+        assertTrue(com.gathin.tvhome.core.DesktopBridge.requestRotateWallpaper(userInitiated = false))
+        assertEquals(listOf(true, false), flags)
+    }
+
     @Test fun tracksOverlayOpenFlagAndNotifiesStateTransitions() {
         val events = ArrayList<Boolean>()
-        SettingsLiveBridge.register(object : SettingsLiveBridge.Listener {
+        com.gathin.tvhome.core.DesktopBridge.registerHost(object : com.gathin.tvhome.core.DesktopBridge.Host {
             override fun onLiveSettingsChanged() = Unit
             override fun onOverlayStateChanged(open: Boolean) { events.add(open) }
         })
-        assertFalse(SettingsLiveBridge.isOverlayOpen())
-        SettingsLiveBridge.acquireOverlay()
-        SettingsLiveBridge.acquireOverlay() // nested acquire should not re-emit open
-        assertTrue(SettingsLiveBridge.isOverlayOpen())
-        SettingsLiveBridge.releaseOverlay()
-        assertTrue(SettingsLiveBridge.isOverlayOpen())
-        SettingsLiveBridge.releaseOverlay()
-        assertFalse(SettingsLiveBridge.isOverlayOpen())
+        assertFalse(com.gathin.tvhome.core.DesktopBridge.isOverlayOpen())
+        com.gathin.tvhome.core.DesktopBridge.acquireOverlay()
+        com.gathin.tvhome.core.DesktopBridge.acquireOverlay()
+        assertTrue(com.gathin.tvhome.core.DesktopBridge.isOverlayOpen())
+        com.gathin.tvhome.core.DesktopBridge.releaseOverlay()
+        assertTrue(com.gathin.tvhome.core.DesktopBridge.isOverlayOpen())
+        com.gathin.tvhome.core.DesktopBridge.releaseOverlay()
+        assertFalse(com.gathin.tvhome.core.DesktopBridge.isOverlayOpen())
         assertEquals(listOf(true, false), events)
     }
 }

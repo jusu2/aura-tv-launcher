@@ -23,7 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.gathin.tvhome.AppAdapter
 import com.gathin.tvhome.R
-import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.core.DesktopBridge
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.motion.FocusMotion
 import com.gathin.tvhome.motion.Motion
@@ -33,7 +33,7 @@ import java.lang.ref.WeakReference
 /**
  * Single source of truth for Aura TV's floating visual overlays:
  * - Standardized 2-tier scrim dim tokens ([DIM_LIGHT], [DIM_MODAL])
- * - Ref-counted desktop depth pushback linkage via [SettingsLiveBridge]
+ * - Ref-counted desktop depth pushback linkage via [DesktopBridge]
  * - Zero-permission, zero-queue obsidian glass pill HUD ([GlassHud])
  * - Unified liquid-glass popup & menu row builder ([GlassPopupMenu])
  */
@@ -97,14 +97,14 @@ internal object GlassOverlays {
             (dialog.window?.decorView as? ViewGroup)?.let(::pushHost)
             if (linkDesktopDepth && !acquired) {
                 acquired = true
-                SettingsLiveBridge.acquireOverlay()
+                DesktopBridge.acquireOverlay()
             }
         }
         dialog.setOnDismissListener {
             (dialog.window?.decorView as? ViewGroup)?.let(::popHost)
             if (acquired) {
                 acquired = false
-                SettingsLiveBridge.releaseOverlay()
+                DesktopBridge.releaseOverlay()
             }
             AppAdapter.recordModalDismiss()
             onDismiss?.invoke()

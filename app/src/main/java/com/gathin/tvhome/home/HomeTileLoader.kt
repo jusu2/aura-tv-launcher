@@ -1,7 +1,6 @@
 package com.gathin.tvhome.home
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Handler
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
@@ -19,6 +18,7 @@ import com.gathin.tvhome.cards.Cards
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.SafeModeGuard
 import com.gathin.tvhome.glass.DockDecoration
+import com.gathin.tvhome.library.AppCatalog
 import com.gathin.tvhome.motion.FocusHighlight
 import com.gathin.tvhome.wallpaper.BackdropController
 
@@ -98,15 +98,14 @@ internal class HomeTileLoader(
         loader.executeLatest {
             try {
                 val loadedOrder = if (needOrder) Order.load(orderFile!!) else null
-                val seq = activity.packageManager.getChangedPackages(since)?.sequenceNumber ?: since
-                val leanback = activity.packageManager.queryIntentActivities(
-                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0
-                )
+                val catalog = AppCatalog.query(activity)
+                val seq = activity.packageManager.getChangedPackages(since)?.sequenceNumber ?: catalog.sequenceNumber
+                val leanback = catalog.leanbackResolveInfos
                 val discovered = if (cfg.moduleCards) CardFeature.run({
                     Cards.discover(activity, hiddenApps, { Cards.load(Cards.storeFile(activity)) }, leanback)
                 }, emptyList()) else emptyList()
                 val shown = if (discovered.isEmpty()) emptyList() else CardFeature.run({ Cards.shown(discovered) }, emptyList())
-                val snapshot = adapter.prepare(shown, leanback)
+                val snapshot = adapter.prepare(shown, catalog)
                 handler.post {
                     val pres = loads.finish(req) ?: return@post
                     if (activity.isDestroyed) return@post

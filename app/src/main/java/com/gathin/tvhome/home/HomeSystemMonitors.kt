@@ -19,8 +19,9 @@ import android.view.ViewTreeObserver
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.OpenOnStart
-import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.DesktopBridge
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.library.AppCatalog
 import com.gathin.tvhome.platform.AppLaunchRouter
 import com.gathin.tvhome.platform.NetworkStatus
@@ -46,7 +47,7 @@ internal class HomeSystemMonitors(
         fun onInputsChanged()
         fun onMinuteTick()
         fun onOverlayStateChanged(open: Boolean)
-        fun onRotateWallpaperRequested()
+        fun onRotateWallpaperRequested(userInitiated: Boolean)
         fun onNetworkStatus(status: NetworkStatus)
         fun hasWifiNoInternetTint(): Boolean
         fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?)
@@ -62,13 +63,13 @@ internal class HomeSystemMonitors(
     private val timeFilter = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
     private var timeRegistered = false
 
-    private val liveSettingsListener = object : SettingsLiveBridge.Listener {
+    private val liveSettingsListener = object : DesktopBridge.Host {
         override fun onLiveSettingsChanged() = this@HomeSystemMonitors.onLiveSettingsChanged()
         override fun onOverlayStateChanged(open: Boolean) {
             handler.post { if (host.isUiAlive()) host.onOverlayStateChanged(open) }
         }
-        override fun onRotateWallpaperRequested() {
-            handler.post { if (host.isUiAlive()) host.onRotateWallpaperRequested() }
+        override fun onRotateWallpaperRequested(userInitiated: Boolean) {
+            handler.post { if (host.isUiAlive()) host.onRotateWallpaperRequested(userInitiated) }
         }
     }
 
@@ -137,7 +138,7 @@ internal class HomeSystemMonitors(
                 vpnCallback
             )
         }
-        SettingsLiveBridge.register(liveSettingsListener)
+        DesktopBridge.registerHost(liveSettingsListener)
     }
 
     fun onStart() {
@@ -166,7 +167,7 @@ internal class HomeSystemMonitors(
     }
 
     fun destroy() {
-        SettingsLiveBridge.unregister(liveSettingsListener)
+        DesktopBridge.unregisterHost(liveSettingsListener)
         handler.removeCallbacks(refreshNetwork)
         handler.removeCallbacks(minuteTick)
         runCatching { activity.unregisterReceiver(packageReceiver) }
@@ -227,7 +228,7 @@ internal class HomeSystemMonitors(
         if (Looper.myLooper() != Looper.getMainLooper()) { handler.post(::onLiveSettingsChanged); return }
         val cfg = host.cfg()
         // Fast 0-disk-I/O live visual preview from RAM-cached SharedPreferences (eliminates 30-50ms slider stalls).
-        val prefs = activity.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
+        val prefs = LauncherPrefs.settings(activity)
         val dockOp = if (prefs.contains(Config.DOCK_OPACITY_KEY)) prefs.getInt(Config.DOCK_OPACITY_KEY, cfg.dockOpacity) else null
         val radiusDp = if (prefs.contains(Config.KEY_CARD_RADIUS)) Config.cardCornerRadiusDp(prefs.getInt(Config.KEY_CARD_RADIUS, cfg.cardCornerRadius)) else null
         host.applyLivePrefsPreview(dockOp, radiusDp)
@@ -249,11 +250,11 @@ internal class HomeSystemMonitors(
     fun openLiveTvAfterBoot(): Boolean {
         val cfg = host.cfg()
         val app = if (cfg.openOnStartChoice) {
-            activity.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE).getString(OpenOnStart.KEY, "").orEmpty()
+            LauncherPrefs.settings(activity).getString(OpenOnStart.KEY, "").orEmpty()
         } else ""
         if (!cfg.bootToLiveTv && app.isEmpty()) return false
         val boot = OpenOnStart.boot(activity)
-        val prefs = activity.getSharedPreferences(OpenOnStart.BOOT_PREFS, Context.MODE_PRIVATE)
+        val prefs = LauncherPrefs.bootState(activity)
         val target = if (cfg.bootToLiveTv) cfg.liveTvPackage else app
         if (!OpenOnStart.due(boot, prefs.getInt(OpenOnStart.BOOT_KEY, -1), target, activity.packageName)) return false
         prefs.edit().putInt(OpenOnStart.BOOT_KEY, boot).apply()

@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.view.View
 import android.widget.TextView
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.DesktopBridge
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.core.postIfAlive
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassHud
@@ -20,6 +22,7 @@ import com.gathin.tvhome.settings.SettingsDrawerNavigator
 import com.gathin.tvhome.settings.SettingsPageHost
 import com.gathin.tvhome.settings.SystemSettingsPage
 import com.gathin.tvhome.settings.WallpaperSettingsPage
+import com.gathin.tvhome.wallpaper.WallpaperState
 
 /**
  * Floating right-side liquid-glass Settings drawer coordinator.
@@ -54,7 +57,12 @@ class LauncherSettingsActivity : Activity() {
     private var closing = false
     private var overlayAcquired = false
 
-    private val backdropObserver = Runnable { postIfAlive { wallpaperPage.refreshPreview() } }
+    private val wallpaperObserver = object : DesktopBridge.WallpaperObserver {
+        override fun onWallpaperStateChanged(state: WallpaperState) =
+            postIfAlive { wallpaperPage.onWallpaperStateChanged(state) }
+        override fun onBackdropUpdated() =
+            postIfAlive { wallpaperPage.refreshPreview() }
+    }
 
     private val pageHost = object : SettingsPageHost {
         override val activity: Activity get() = this@LauncherSettingsActivity
@@ -81,7 +89,7 @@ class LauncherSettingsActivity : Activity() {
         setContentView(R.layout.activity_launcher_settings)
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
 
-        choices = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+        choices = LauncherPrefs.settings(this)
         initialConfig = Config.cached(this) ?: Config.fastForColdStart(this)
         reducedMotion = initialConfig.reducedMotion
         rtlMenuBar = resources.getBoolean(R.bool.rtl_menu_bar)
@@ -171,8 +179,8 @@ class LauncherSettingsActivity : Activity() {
     private fun notifyChanged(livePreview: Boolean) {
         setResult(RESULT_OK)
         Config.invalidateCache()
-        choices.edit().putLong(Config.SETTINGS_REVISION_KEY, choices.getLong(Config.SETTINGS_REVISION_KEY, 0) + 1).apply()
-        if (livePreview) SettingsLiveBridge.notifyChanged()
+        LauncherPrefs.bumpSettingsRevision(this)
+        if (livePreview) DesktopBridge.notifySettingsChanged()
     }
 
     private fun refreshAll(animateControls: Boolean) {
@@ -216,21 +224,21 @@ class LauncherSettingsActivity : Activity() {
     private fun acquireDrawerDepth() {
         if (!overlayAcquired) {
             overlayAcquired = true
-            SettingsLiveBridge.acquireOverlay()
+            DesktopBridge.acquireOverlay()
         }
     }
 
     private fun releaseDrawerDepth() {
         if (overlayAcquired) {
             overlayAcquired = false
-            SettingsLiveBridge.releaseOverlay()
+            DesktopBridge.releaseOverlay()
         }
     }
 
     override fun onStart() {
         super.onStart()
         acquireDrawerDepth()
-        GlassSurface.setBackdropObserver(backdropObserver)
+        DesktopBridge.addWallpaperObserver(wallpaperObserver)
     }
 
     override fun onResume() {
@@ -241,7 +249,7 @@ class LauncherSettingsActivity : Activity() {
     }
 
     override fun onStop() {
-        GlassSurface.setBackdropObserver(null)
+        DesktopBridge.removeWallpaperObserver(wallpaperObserver)
         wallpaperPage.clearPreview()
         releaseDrawerDepth()
         super.onStop()
@@ -269,7 +277,7 @@ class LauncherSettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
-        GlassSurface.setBackdropObserver(null)
+        DesktopBridge.removeWallpaperObserver(wallpaperObserver)
         if (::wallpaperPage.isInitialized) wallpaperPage.close()
         releaseDrawerDepth()
         if (::drawerPanel.isInitialized) GlassSurface.detach(drawerPanel)

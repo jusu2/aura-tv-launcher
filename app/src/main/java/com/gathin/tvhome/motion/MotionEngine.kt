@@ -22,6 +22,7 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.glass.ColorEngine
 import kotlin.math.roundToInt
 
@@ -402,9 +403,7 @@ internal object MotionFeedback {
     /** Plays an Android TV navigation/click sound effect when Aura sound feedback is enabled. */
     fun play(view: View?, effect: Int) {
         if (view == null) return
-        val enabled = view.context.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(Config.KEY_SOUND_EFFECTS, true)
-        if (enabled) view.playSoundEffect(effect)
+        if (LauncherPrefs.soundEffectsEnabled(view.context)) view.playSoundEffect(effect)
     }
 
     /**
@@ -506,7 +505,7 @@ internal object MotionFeedback {
 internal class FocusMotion private constructor(private val root: View, policy: Motion.Policy) :
     View.OnAttachStateChangeListener, ViewTreeObserver.OnGlobalFocusChangeListener,
     ViewTreeObserver.OnWindowFocusChangeListener {
-    private val choices = root.context.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
+    private val choices = LauncherPrefs.settings(root.context)
     private val animations = policy.animations
     private val reduced = policy.reducedMotion
     private val running = HashSet<Target>()

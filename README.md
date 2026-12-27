@@ -1,4 +1,4 @@
-# Aura TV Launcher (v7.3.2)
+# Aura TV Launcher (v7.4.0)
 
 Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, pure native 16:9 TV banners, instant single-pass 4K wallpaper switching, centralized luminance-adaptive desktop typography, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
 
@@ -8,7 +8,8 @@ Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launc
 - **11-Domain Modular Architecture + Single-Source Cross-Cutting Core**:
   - `platform/AppLaunchRouter`: Single launch gateway unifying `AppPinLock`, `LaunchActions` overrides, `LaunchMotion` transitions, `LastOpened` history, and failure HUD feedback across tiles, App Library, top bar, remote hotkeys, Open-on-Start, and `market://launch`.
   - `glass/GlassOverlays` (`GlassHud` + `GlassPopupMenu` + 2-tier `DIM` tokens + ref-counted desktop depth pushback): Zero-permission obsidian glass pill HUD replacing system Toasts (with background Service fallback) and unified liquid-glass popups.
-  - `core/AtomicFiles` + centralized `Config.KEY_*` constants + lightweight zero-Drawable `library/AppCatalog` + unified `motion/MotionFeedback` (confirm-key anti-bleed, boundary edge-bump, sound effects).
+  - `core/DesktopBridge` + `wallpaper/WallpaperSession`: Single in-process bridge (ref-counted overlay depth, live settings revision, explicit `WallpaperState` state machine + 5 s switch watchdog with automatic cached fallback) replacing fragmented callbacks and eliminating overlay wallpaper-switch deadlocks.
+  - `core/LauncherPrefs` + `core/AtomicFiles` + `library/AppCatalog` + `library/AppArtworkLoader` + `motion/MotionFeedback`: Zero raw `getSharedPreferences` calls outside `LauncherPrefs` (Direct-Boot-safe DE/CE isolation), unified single-pass app scanning and memory-capped banner/icon loading across Home grid, Edit preview, App Library, and Top Bar.
   - Thin orchestrators (`MainActivity` ~610 LOC, `LauncherSettingsActivity` ~280 LOC) preserving all AndroidManifest entrypoints and `RustCore` JNI signatures in root `com.gathin.tvhome`.
 - **Linear-RGB Optical Color & Global Motion Engine (`glass/` + `motion/`)**:
   - `ColorEngine`: 5 KiB static IEC 61966-2-1 sRGB ↔ Linear-RGB LUT (0 float ops, 0 heap allocs per frame) so complementary hue glides (e.g. red ↔ cyan) stay physically luminous without midpoint greying.

@@ -112,6 +112,8 @@
     <string name="wallpaper_custom_url_hint">Enter image/video URL or JSON API</string>
     <string name="fetching_wallpaper">Fetching 4K wallpaper…</string>
     <string name="wallpaper_switching_live">Switching wallpaper…</string>
+    <string name="wallpaper_switch_timeout">Wallpaper switch timed out; kept current wallpaper</string>
+    <string name="wallpaper_switch_unavailable">No wallpaper available for this source</string>
     <string name="fetching_failed">Failed to fetch wallpaper, check network</string>
     <string name="wallpaper_rotation_label">Wallpaper Rotation Interval</string>
     <string name="interval_5_min">5 minutes</string>

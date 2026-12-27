@@ -1,5 +1,6 @@
 package com.gathin.tvhome
 
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.glass.GlassPopupMenu
 import com.gathin.tvhome.glass.GlassSurface
@@ -284,13 +285,11 @@ object LaunchActions {
 
 /** Tracks and formats when each app was last opened from Home. */
 object LastOpened {
-    private const val PREFS = "last_opened"
-
     fun record(ctx: Context, pkg: String) =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(pkg, System.currentTimeMillis()).apply()
+        LauncherPrefs.lastOpened(ctx).edit().putLong(pkg, System.currentTimeMillis()).apply()
 
     fun get(ctx: Context, pkg: String?): Long =
-        if (pkg == null) 0L else ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(pkg, 0L)
+        if (pkg == null) 0L else LauncherPrefs.lastOpened(ctx).getLong(pkg, 0L)
 
     fun describe(ctx: Context, whenMs: Long): String {
         val now = System.currentTimeMillis()

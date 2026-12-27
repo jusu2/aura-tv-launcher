@@ -13,7 +13,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
-import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.core.DesktopBridge
 import com.gathin.tvhome.core.postIfAlive
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassSurface
@@ -24,6 +24,7 @@ import com.gathin.tvhome.wallpaper.PluginWallpaperManager
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
 import com.gathin.tvhome.wallpaper.UniversalWallpaperFeedEngine
 import com.gathin.tvhome.wallpaper.WallpaperRotation
+import com.gathin.tvhome.wallpaper.WallpaperState
 import java.io.File
 
 /**
@@ -40,7 +41,7 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
     private lateinit var wallpaperControlsRow: View
     private lateinit var wallpaperNextAction: View
     private var localVideoController: LocalVideoSettingsController? = null
-    private var switchingFeedbackPending = false
+    private var lastHandledFailureId = 0
     private var wallpaperPickGeneration = 0
     private var providerDiscoveryGeneration = 0
 
@@ -75,10 +76,9 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
                 btn.scaleX = 0.96f; btn.scaleY = 0.96f
                 btn.animate().scaleX(1f).scaleY(1f).setDuration(Motion.PRESS_RELEASE_MS.toLong()).setInterpolator(Motion.DECEL_SOFT).start()
             }
-            switchingFeedbackPending = true
-            wallpaperPreviewTitle.text = host.activity.getString(R.string.wallpaper_switching_live)
-            if (!SettingsLiveBridge.requestRotateWallpaper()) {
+            if (!DesktopBridge.requestRotateWallpaper(userInitiated = true)) {
                 UniversalWallpaperEngine.broadcastRotateNext(host.activity)
+                host.toast(R.string.wallpaper_applied)
             }
         }
 
@@ -121,7 +121,7 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
 
         val sourceLabel = resolveSourceLabel(source)
         wallpaperSourceValue.text = sourceLabel
-        wallpaperPreviewTitle.text = sourceLabel
+        renderPreviewTitle(DesktopBridge.currentWallpaperState(), sourceLabel)
 
         val intervalMin = UniversalWallpaperEngine.readRotationIntervalMinutes(host.choices, host.initialConfig)
         wallpaperIntervalValue.text = when {
@@ -136,16 +136,35 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
         if (!bound) return
         val image = wallpaperPreviewImage ?: return
         val backdrop = GlassSurface.currentBackdrop()
-        if (backdrop != null && !backdrop.isRecycled) {
-            image.setImageBitmap(backdrop)
-            if (switchingFeedbackPending) {
-                switchingFeedbackPending = false
-                wallpaperPreviewTitle.text = resolveSourceLabel(
-                    UniversalWallpaperEngine.readSource(host.choices, host.initialConfig)
-                )
+        if (backdrop != null && !backdrop.isRecycled) image.setImageBitmap(backdrop)
+        else image.setImageDrawable(null)
+        val source = UniversalWallpaperEngine.readSource(host.choices, host.initialConfig)
+        renderPreviewTitle(DesktopBridge.currentWallpaperState(), resolveSourceLabel(source))
+    }
+
+    fun onWallpaperStateChanged(state: WallpaperState) {
+        if (!bound) return
+        val source = UniversalWallpaperEngine.readSource(host.choices, host.initialConfig)
+        renderPreviewTitle(state, resolveSourceLabel(source))
+        if (state is WallpaperState.Ready || state is WallpaperState.Idle || state is WallpaperState.Failed) {
+            refreshPreview()
+        }
+        if (state is WallpaperState.Failed && state.userInitiated && state.requestId != lastHandledFailureId) {
+            lastHandledFailureId = state.requestId
+            val msgRes = if (state.reason == WallpaperState.Failed.Reason.TIMEOUT) {
+                R.string.wallpaper_switch_timeout
+            } else {
+                R.string.wallpaper_switch_unavailable
             }
-        } else {
-            image.setImageDrawable(null)
+            host.toast(msgRes)
+        }
+    }
+
+    private fun renderPreviewTitle(state: WallpaperState, sourceLabel: String) {
+        wallpaperPreviewTitle.text = when (state) {
+            is WallpaperState.Switching -> host.activity.getString(R.string.wallpaper_switching_live)
+            is WallpaperState.Ready -> state.title?.takeIf { it.isNotBlank() } ?: sourceLabel
+            WallpaperState.Idle, is WallpaperState.Failed -> sourceLabel
         }
     }
 
@@ -245,7 +264,7 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
         // Only trigger an explicit rotation when re-picking within the same source (e.g. pinning a specific local file).
         host.notifyChanged(true)
         if (broadcast && prevSource == source) {
-            if (!SettingsLiveBridge.requestRotateWallpaper()) {
+            if (!DesktopBridge.requestRotateWallpaper(userInitiated = true)) {
                 UniversalWallpaperEngine.broadcastRotateNext(host.activity)
             }
         }

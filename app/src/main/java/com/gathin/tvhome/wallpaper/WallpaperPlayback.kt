@@ -4,7 +4,7 @@ package com.gathin.tvhome.wallpaper
 
 import com.gathin.tvhome.AuraLog
 import com.gathin.tvhome.LatestTaskExecutor
-import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.core.DesktopBridge
 import com.gathin.tvhome.glass.UiFont
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.glass.DesktopToneEngine
@@ -12,8 +12,6 @@ import com.gathin.tvhome.glass.GlassSurface
 import com.gathin.tvhome.glass.applyTextShadow
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -41,6 +39,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.LauncherPrefs
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -308,7 +307,7 @@ internal class WallpaperPlayer(
     private val bitmapConfig = if (config.wallpaperTrueColor) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
     private val showCaptions = config.wallpaperCaptions
     private val clockWallpaper = config.clockWallpaper
-    private val preferences = context.getSharedPreferences(WallpaperPrefs.ROTATION_PREFS, Context.MODE_PRIVATE)
+    private val preferences = LauncherPrefs.wallpaperRotation(context)
     private val decoder = LatestTaskExecutor.on(AppExecutors.wallpaper())
     private val videoColors = LatestTaskExecutor.on(AppExecutors.wallpaper())
     private val mainHandler = AppExecutors.main()
@@ -335,7 +334,10 @@ internal class WallpaperPlayer(
     private var copiedColorGeneration = -1
     private var restoreAllowed = true
     private var desiredVideoSource: String? = null
+    private var currentMediaTitle: String? = null
     private var pendingPlayback: Runnable? = null
+    private val session = WallpaperSessionTracker()
+    private var switchWatchdog: Runnable? = null
     private var toneListener: WallpaperToneListener? = null
     private var backdropListener: BackdropListener? = null
     private var surfaceStateListener: SurfaceStateListener? = null
@@ -356,7 +358,7 @@ internal class WallpaperPlayer(
     }
     private val caption = makeCaption(context, root)
     private val wallpaperReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (!closed) engine.rotateNext() }
+        override fun onReceive(c: Context, i: Intent) { if (!closed) rotateNextNow(userInitiated = false) }
     }
 
     init {
@@ -374,7 +376,7 @@ internal class WallpaperPlayer(
         notifyMediaActive(retainedImg != null && !retainedImg.isRecycled && config.wallpaperEnabled)
         if (config.wallpaperEnabled && config.wallpaperSource != UniversalWallpaperEngine.SOURCE_NONE) {
             if (current == null && config.wallpaperSource != UniversalWallpaperEngine.SOURCE_CAROUSEL) restoreLastImage()
-            engine.rotateNext()
+            rotateNextNow(userInitiated = false)
         } else {
             clearWallpaper()
         }
@@ -393,7 +395,61 @@ internal class WallpaperPlayer(
         if (lastTone.accent != 0 || lastTone.topLuminance > 0f) l?.onWallpaperTone(lastTone)
     }
     internal fun currentTone(): com.gathin.tvhome.glass.WallpaperTone = lastTone
-    fun rotateNextNow() { if (!closed) engine.rotateNext() }
+
+    private fun isPlaybackVisible(): Boolean = !closed && (active || DesktopBridge.isOverlayOpen())
+
+    fun rotateNextNow(userInitiated: Boolean = false) {
+        if (closed) return
+        val source = engine.getCurrentSource()
+        if (source == UniversalWallpaperEngine.SOURCE_NONE) {
+            clearWallpaper()
+            return
+        }
+        val switching = session.beginSwitch(source, userInitiated)
+        DesktopBridge.publishWallpaperState(switching)
+        armSwitchWatchdog(switching.requestId, SWITCH_WATCHDOG_MS)
+        engine.rotateNext()
+    }
+
+    private fun armSwitchWatchdog(reqId: Int, delayMs: Long) {
+        cancelSwitchWatchdog()
+        val task = Runnable {
+            if (closed || !session.isPending(reqId)) return@Runnable
+            if (session.tryBeginFallback(reqId)) {
+                AuraLog.w(TAG, "Wallpaper switch #$reqId timed out after ${delayMs}ms; falling back")
+                if (currentMediaVideo && !videoFrameVisible) {
+                    currentMediaVideo = false; desiredVideoSource = null
+                    videoSurface?.stop()
+                }
+                armSwitchWatchdog(reqId, FALLBACK_WATCHDOG_MS)
+                engine.fallbackFromVideoError()
+            } else {
+                completeSwitchFailed(WallpaperState.Failed.Reason.TIMEOUT)
+            }
+        }
+        switchWatchdog = task
+        mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun cancelSwitchWatchdog() {
+        switchWatchdog?.let { mainHandler.removeCallbacks(it); switchWatchdog = null }
+    }
+
+    private fun completeSwitchReady(title: String?, isVideo: Boolean) {
+        cancelSwitchWatchdog()
+        val reqId = session.currentRequestId()
+        val source = engine.getCurrentSource()
+        val ready = session.markReady(reqId, source, title, isVideo)
+            ?: WallpaperState.Ready(reqId, source, title, isVideo)
+        DesktopBridge.publishWallpaperState(ready)
+    }
+
+    private fun completeSwitchFailed(reason: WallpaperState.Failed.Reason) {
+        cancelSwitchWatchdog()
+        val reqId = session.currentRequestId()
+        val source = engine.getCurrentSource()
+        session.markFailed(reqId, source, reason)?.let(DesktopBridge::publishWallpaperState)
+    }
 
     fun onOverlayStateChanged(open: Boolean) {
         if (closed) return
@@ -417,13 +473,13 @@ internal class WallpaperPlayer(
         prev.close()
         videoSurface?.setLoopingEnabled(engine.getRotationIntervalMinutes() > 0)
         if (!config.wallpaperEnabled || config.wallpaperSource == UniversalWallpaperEngine.SOURCE_NONE) clearWallpaper()
-        else if (forceRotate) engine.rotateNext()
+        else if (forceRotate) rotateNextNow(userInitiated = true)
     }
 
     private fun createEngine(cfg: Config) = UniversalWallpaperEngine(context, cfg).apply {
         setListener(object : UniversalWallpaperEngine.WallpaperListener {
             override fun onPlayVideo(uriOrPath: String, title: String?) = dispatchVideo(uriOrPath, title)
-            override fun onPlayImage(file: File, title: String?) = dispatch(true) { playImage(file); showTitle(title) }
+            override fun onPlayImage(file: File, title: String?) = dispatch(true) { playImage(file, title); showTitle(title) }
             override fun onClearWallpaper() = dispatch(true) { clearWallpaper() }
         })
     }
@@ -431,10 +487,11 @@ internal class WallpaperPlayer(
     private fun dispatchVideo(uriOrPath: String, title: String?) {
         val run = Runnable {
             if (closed) return@Runnable
-            if (active || SettingsLiveBridge.isOverlayOpen()) {
-                pendingPlayback = null; playVideo(uriOrPath); showTitle(title)
+            if (isPlaybackVisible()) {
+                pendingPlayback = null; playVideo(uriOrPath, title); showTitle(title)
             } else {
-                pendingPlayback = Runnable { playVideo(uriOrPath); showTitle(title) }
+                cancelSwitchWatchdog()
+                pendingPlayback = Runnable { playVideo(uriOrPath, title); showTitle(title) }
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) run.run() else mainHandler.post(run)
@@ -443,8 +500,8 @@ internal class WallpaperPlayer(
     private fun dispatch(allowLiveOverlay: Boolean, action: () -> Unit) {
         val run = Runnable {
             if (closed) return@Runnable
-            if (active || (allowLiveOverlay && SettingsLiveBridge.isOverlayOpen())) { pendingPlayback = null; action() }
-            else pendingPlayback = Runnable { action() }
+            if (active || (allowLiveOverlay && DesktopBridge.isOverlayOpen())) { pendingPlayback = null; action() }
+            else { cancelSwitchWatchdog(); pendingPlayback = Runnable { action() } }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) run.run() else mainHandler.post(run)
     }
@@ -468,12 +525,17 @@ internal class WallpaperPlayer(
     private fun publishBackdrop(bitmap: Bitmap?) {
         val old = dockBackdrop
         dockBackdrop = bitmap; GlassSurface.updateBackdrop(bitmap); backdropListener?.onBackdrop(bitmap)
+        DesktopBridge.notifyBackdropChanged()
         if (old != null && old !== bitmap) scheduleBackdropRecycle(old)
     }
 
-    fun playVideo(uriOrPath: String?) {
+    fun playVideo(uriOrPath: String?, title: String? = null) {
         val source = uriOrPath?.trim().orEmpty()
-        if (source.isEmpty()) return
+        if (source.isEmpty()) {
+            completeSwitchFailed(WallpaperState.Failed.Reason.UNAVAILABLE)
+            return
+        }
+        currentMediaTitle = title
         val existing = videoSurface
         val shouldLoop = engine.getRotationIntervalMinutes() > 0
         if (currentMediaVideo && existing != null && existing.hasSource(source)) {
@@ -481,7 +543,8 @@ internal class WallpaperPlayer(
             desiredVideoSource = source; existing.visibility = View.VISIBLE
             existing.setLoopingEnabled(shouldLoop)
             if (videoFrameVisible) { notifyMediaActive(true); hideTransitionImage(false, mediaGeneration) }
-            if (active) existing.resume()
+            if (isPlaybackVisible()) existing.resume()
+            completeSwitchReady(title, isVideo = true)
             return
         }
         if (!currentMediaVideo && existing != null && existing.hasSource(source)) existing.stop()
@@ -497,19 +560,28 @@ internal class WallpaperPlayer(
             s.setOnFrameRenderedListener {
                 videoFrameVisible = true; notifyMediaActive(true); s.postOnAnimation(::captureRemoteColors)
                 if (currentMediaVideo && image.visibility == View.VISIBLE) hideTransitionImage(image.alpha > 0f, mediaGeneration)
+                completeSwitchReady(currentMediaTitle, isVideo = true)
             }
             s.setOnVideoCompletedListener {
-                if (active && !closed) if (engine.getRotationIntervalMinutes() == 0) engine.rotateNext() else s.resume()
+                if (isPlaybackVisible()) {
+                    if (engine.getRotationIntervalMinutes() == 0) rotateNextNow(userInitiated = false) else s.resume()
+                }
             }
             s.setOnPlaybackErrorListener {
-                if (active && !closed && currentMediaVideo) {
+                if (isPlaybackVisible() && currentMediaVideo) {
                     currentMediaVideo = false; desiredVideoSource = null; videoFrameVisible = false; s.stop()
                     val bmp = current
                     if (bmp != null && !bmp.isRecycled) {
                         notifyMediaActive(true); ensureImageView(); image.animate().setListener(null); image.animate().cancel()
                         image.setImageBitmap(bmp); image.alpha = 1f; image.visibility = View.VISIBLE; updateBackdropCoverage()
                     } else notifyMediaActive(false)
-                    engine.fallbackFromVideoError()
+                    val switchReq = session.currentRequestId()
+                    if (session.tryBeginFallback(switchReq)) {
+                        armSwitchWatchdog(switchReq, FALLBACK_WATCHDOG_MS)
+                        engine.fallbackFromVideoError()
+                    } else {
+                        completeSwitchFailed(WallpaperState.Failed.Reason.VIDEO_ERROR)
+                    }
                 }
             }
             videoSurface = s
@@ -519,7 +591,7 @@ internal class WallpaperPlayer(
         surface.visibility = View.VISIBLE
         updateBackdropCoverage()
         if (!closed && currentMediaVideo && req == mediaGeneration) {
-            if (active || SettingsLiveBridge.isOverlayOpen()) surface.setVideoUri(source)
+            if (isPlaybackVisible()) surface.setVideoUri(source)
             else pendingPlayback = Runnable { if (!closed && currentMediaVideo && req == mediaGeneration) surface.setVideoUri(source) }
         }
         if (isRemoteVideo(source)) return
@@ -536,7 +608,7 @@ internal class WallpaperPlayer(
 
     private fun captureRemoteColors() {
         val surface = videoSurface ?: return
-        if (closed || (!active && !SettingsLiveBridge.isOverlayOpen()) || !currentMediaVideo || !videoFrameVisible || !isRemoteVideo(desiredVideoSource) ||
+        if (!isPlaybackVisible() || !currentMediaVideo || !videoFrameVisible || !isRemoteVideo(desiredVideoSource) ||
             colorCopyPending || copiedColorGeneration == mediaGeneration) return
         val req = mediaGeneration
         val frame = try { Bitmap.createBitmap(if (clockWallpaper) width else 640, if (clockWallpaper) height else 360, Bitmap.Config.ARGB_8888) }
@@ -567,8 +639,12 @@ internal class WallpaperPlayer(
         finally { frame.recycle() }
     }
 
-    fun playImage(file: File?) {
-        file ?: return
+    fun playImage(file: File?, title: String? = null) {
+        if (file == null) {
+            completeSwitchFailed(WallpaperState.Failed.Reason.UNAVAILABLE)
+            return
+        }
+        currentMediaTitle = title
         restoreAllowed = true; currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null
         val req = ++mediaGeneration
         videoColors.cancelPending(); ensureImageView()
@@ -578,13 +654,23 @@ internal class WallpaperPlayer(
             val decoded = decode(file, true)
             mainHandler.post {
                 if (closed || req != mediaGeneration) { decoded?.bitmap?.recycle(); return@post }
-                if (decoded == null) return@post
-                crossfadeToBitmap(decoded.bitmap, req, animate = active || SettingsLiveBridge.isOverlayOpen())
+                if (decoded == null) {
+                    val switchReq = session.currentRequestId()
+                    if (session.tryBeginFallback(switchReq)) {
+                        armSwitchWatchdog(switchReq, FALLBACK_WATCHDOG_MS)
+                        engine.fallbackFromVideoError()
+                    } else {
+                        completeSwitchFailed(WallpaperState.Failed.Reason.DECODE_ERROR)
+                    }
+                    return@post
+                }
+                crossfadeToBitmap(decoded.bitmap, req, animate = isPlaybackVisible())
                 publishBackdrop(decoded.backdrop)
                 recordShown(file.absolutePath)
                 preferences.edit().putString(WallpaperPrefs.KEY_LAST_IMAGE, file.absolutePath).apply()
                 publishTone(decoded.tone)
                 videoSurface?.let { it.stop(); it.visibility = View.GONE }
+                completeSwitchReady(title, isVideo = false)
             }
         }
     }
@@ -637,7 +723,7 @@ internal class WallpaperPlayer(
 
     fun clearWallpaper() {
         mediaGeneration++; restoreAllowed = false; decoder.cancelPending(); videoColors.cancelPending()
-        currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null
+        currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null; currentMediaTitle = null
         recordShown(""); publishBackdrop(null); publishTone(com.gathin.tvhome.glass.WallpaperTone.NEUTRAL_DARK)
         videoSurface?.let { it.stop(); it.visibility = View.GONE }
         clearOutgoing(recycle = false)
@@ -645,6 +731,13 @@ internal class WallpaperPlayer(
         current?.takeUnless { it.isRecycled }?.recycle(); current = null
         caption.animate().cancel(); caption.text = ""; caption.alpha = 0f
         updateBackdropCoverage(); notifyMediaActive(false)
+        val reqId = session.currentRequestId()
+        if (session.isPending(reqId) && engine.getCurrentSource() != UniversalWallpaperEngine.SOURCE_NONE) {
+            completeSwitchFailed(WallpaperState.Failed.Reason.CLEARED)
+        } else {
+            cancelSwitchWatchdog()
+            DesktopBridge.publishWallpaperState(session.resetToIdle())
+        }
     }
 
     fun showTitle(title: String?) {
@@ -709,7 +802,7 @@ internal class WallpaperPlayer(
             if (currentMediaVideo && stale != null) { current = null; scheduleRecycle(stale) }
             updateBackdropCoverage()
         }
-        if (!animate || !active) { finishHide(); return }
+        if (!animate || !isPlaybackVisible()) { finishHide(); return }
         MotionTransitions.fadeTo(image, 0f, Motion.WALLPAPER_FADE_OUT_MS, animate = true) {
             if (!closed && gen == mediaGeneration && currentMediaVideo) finishHide()
         }
@@ -776,6 +869,7 @@ internal class WallpaperPlayer(
 
     fun close() {
         active = false; closed = true; backdropListener = null; surfaceStateListener = null
+        cancelSwitchWatchdog()
         val oldBackdrop = dockBackdrop; dockBackdrop = null
         if (!retainedForRecreation) {
             GlassSurface.updateBackdrop(null)
@@ -869,14 +963,10 @@ internal class WallpaperPlayer(
         }
     } catch (e: Throwable) { AuraLog.e(TAG, "decode failed for ${file.path}", e); null }
 
-    private fun endOnce(onEnd: () -> Unit) = object : AnimatorListenerAdapter() {
-        private var canceled = false
-        override fun onAnimationCancel(a: Animator) { canceled = true }
-        override fun onAnimationEnd(a: Animator) { if (!canceled) onEnd() }
-    }
-
     companion object {
         private const val TAG = "WallpaperPlayer"
+        private const val SWITCH_WATCHDOG_MS = 5_000L
+        private const val FALLBACK_WATCHDOG_MS = 3_500L
         private fun isRemoteVideo(src: String?) = src != null && (src.startsWith("https://") || src.startsWith("http://"))
 
         private fun makeCaption(ctx: Context, root: FrameLayout): TextView {

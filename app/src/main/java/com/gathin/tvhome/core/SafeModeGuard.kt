@@ -16,7 +16,6 @@ import java.io.File
  */
 object SafeModeGuard {
     private const val TAG = "Aura.SafeMode"
-    private const val PREFS = "aura_safe_mode"
     private const val KEY_CRASH_COUNT = "crash_count"
     private const val KEY_WINDOW_START_MS = "window_start_ms"
     private const val KEY_SAFE_MODE = "safe_mode_active"
@@ -44,9 +43,7 @@ object SafeModeGuard {
         return CrashState(nextCount, nextStart, triggerSafe)
     }
 
-    private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.createDeviceProtectedStorageContext()
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context): SharedPreferences = LauncherPrefs.safeModeDe(context)
 
     fun isActive(context: Context): Boolean {
         cachedSafeMode?.let { return it }
@@ -135,9 +132,7 @@ object SafeModeGuard {
             }
         }
         runCatching {
-            context.getSharedPreferences(settingsPrefName, Context.MODE_PRIVATE).edit().apply {
-                for (key in riskyPrefKeys) remove(key)
-            }.commit()
+            LauncherPrefs.removeSettingsKeysCommit(context, settingsPrefName, riskyPrefKeys)
         }
         exitSafeMode(context)
     }

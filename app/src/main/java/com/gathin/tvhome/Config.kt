@@ -11,10 +11,10 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.os.Environment
 import android.os.SystemClock
-import android.os.UserManager
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.DeviceTier
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.core.SafeModeGuard
 import org.json.JSONArray
 import org.json.JSONException
@@ -227,7 +227,7 @@ internal data class Config(
         fun fastForColdStart(ctx: Context): Config {
             val snap = cachedSnapshot
             if (snap != null) {
-                val rev = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE).getLong(SETTINGS_REVISION_KEY, -1L)
+                val rev = LauncherPrefs.settings(ctx).getLong(SETTINGS_REVISION_KEY, -1L)
                 val localeTag = ctx.resources.configuration.locales.toLanguageTags()
                 if (snap.rev == rev && snap.locale == localeTag) return snap.config
             }
@@ -236,8 +236,8 @@ internal data class Config(
 
         fun cached(ctx: Context?): Config? {
             ctx ?: return null
-            if (ctx.getSystemService(UserManager::class.java)?.isUserUnlocked == false) return null
-            val rev = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE).getLong(SETTINGS_REVISION_KEY, -1L)
+            if (!LauncherPrefs.isUserUnlocked(ctx)) return null
+            val rev = LauncherPrefs.settings(ctx).getLong(SETTINGS_REVISION_KEY, -1L)
             val localeTag = ctx.resources.configuration.locales.toLanguageTags()
             val now = SystemClock.elapsedRealtime()
             val snap = cachedSnapshot
@@ -254,8 +254,7 @@ internal data class Config(
 
         fun motionPolicy(ctx: Context): Motion.Policy {
             val cfg = cached(ctx) ?: fastForColdStart(ctx)
-            val anim = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_ANIMATIONS, cfg.animations)
+            val anim = LauncherPrefs.animationsEnabled(ctx, cfg.animations)
             return Motion.Policy(anim, cfg.reducedMotion, cfg.focusOvershoot, cfg.advancedEffects)
         }
 
@@ -300,7 +299,7 @@ internal data class Config(
                 for (pkg in topBarApps) if (pkg !in this) add(pkg)
             }
 
-            val choices = ctx.getSharedPreferences(SETTINGS_NAME, Context.MODE_PRIVATE)
+            val choices = LauncherPrefs.settings(ctx)
             if (mounted) synchronized(themeSyncLock) { syncThemeChoices(choices, dir, file) }
             val columns = choices.getInt(KEY_COLUMNS, intIn(R.integer.columns, KEY_COLUMNS, 1, 8))
                 .takeIf { it in 4..7 } ?: intIn(R.integer.columns, KEY_COLUMNS, 1, 8)

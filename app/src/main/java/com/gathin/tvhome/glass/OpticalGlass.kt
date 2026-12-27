@@ -211,10 +211,8 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
         private var backdrop: Bitmap? = null
         @Volatile private var ambientAccent = 0
         private val surfaces = ArrayList<WeakReference<GlassSurface>>(4)
-        private var backdropObserver = WeakReference<Runnable>(null)
 
         fun currentBackdrop(): Bitmap? = backdrop?.takeUnless { it.isRecycled }
-        fun setBackdropObserver(observer: Runnable?) { backdropObserver = WeakReference(observer) }
 
         private fun register(surface: GlassSurface) {
             var present = false
@@ -259,7 +257,6 @@ internal class GlassSurface private constructor(owner: View, fullScreen: Boolean
             if (backdrop === safe) return
             backdrop = safe
             notifySurfaces()
-            backdropObserver.get()?.run()
         }
 
         fun updateAccent(accentArgb: Int) {

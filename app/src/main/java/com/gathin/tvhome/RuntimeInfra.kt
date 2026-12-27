@@ -9,7 +9,6 @@ import android.os.UserManager
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.SafeModeGuard
-import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
 
@@ -78,55 +77,3 @@ internal class LatestTaskExecutor private constructor(private val delegate: Exec
     }
 }
 
-/** Leak-free in-process bridge between floating drawers/modals and visible MainActivity behind them. */
-internal object SettingsLiveBridge {
-    fun interface Listener {
-        fun onLiveSettingsChanged()
-        fun onOverlayStateChanged(open: Boolean) = Unit
-        fun onRotateWallpaperRequested() = Unit
-    }
-
-    private var activeListener = WeakReference<Listener>(null)
-    private var overlayDepthCount = 0
-
-    @Synchronized fun register(listener: Listener?) { activeListener = WeakReference(listener) }
-    @Synchronized fun unregister(listener: Listener?) { if (activeListener.get() === listener) activeListener.clear() }
-
-    /** Ref-counted modal/drawer overlay depth: nested dialogs never prematurely un-push the desktop stage. */
-    fun acquireOverlay() {
-        val becameOpen: Boolean
-        val listener: Listener?
-        synchronized(this) {
-            becameOpen = overlayDepthCount == 0
-            overlayDepthCount++
-            listener = activeListener.get()
-        }
-        if (becameOpen) listener?.onOverlayStateChanged(true)
-    }
-
-    fun releaseOverlay() {
-        val becameClosed: Boolean
-        val listener: Listener?
-        synchronized(this) {
-            if (overlayDepthCount <= 0) return
-            overlayDepthCount--
-            becameClosed = overlayDepthCount == 0
-            listener = activeListener.get()
-        }
-        if (becameClosed) listener?.onOverlayStateChanged(false)
-    }
-
-    @Synchronized fun isOverlayOpen(): Boolean = overlayDepthCount > 0
-
-    fun notifyChanged() {
-        val listener = synchronized(this) { activeListener.get() }
-        listener?.onLiveSettingsChanged()
-    }
-
-    /** Zero-latency in-process wallpaper advance (bypasses Android Broadcast queue delay). */
-    fun requestRotateWallpaper(): Boolean {
-        val listener = synchronized(this) { activeListener.get() } ?: return false
-        listener.onRotateWallpaperRequested()
-        return true
-    }
-}

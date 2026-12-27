@@ -15,7 +15,7 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
-import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.core.DesktopBridge
 import com.gathin.tvhome.core.SafeModeGuard
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassPopupMenu
@@ -62,7 +62,7 @@ internal class HomeChromeController(
 
     private fun startOverlayDepthSpring(open: Boolean) {
         if (activity.isDestroyed || activity.isFinishing) return
-        if (open && !SettingsLiveBridge.isOverlayOpen()) return
+        if (open && !DesktopBridge.isOverlayOpen()) return
         val cfg = cfgProvider()
         val target = if (open && cfg.animations && !cfg.reducedMotion) 1f else 0f
         desktopStage.pivotX = desktopStage.width * (if (rtlAppGrid) 0.72f else 0.28f)

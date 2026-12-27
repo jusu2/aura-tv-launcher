@@ -27,7 +27,8 @@ internal object AppCatalog {
         val isTv: Boolean,
         val firstInstallTime: Long,
         val lastUpdateTime: Long,
-        val isGame: Boolean
+        val isGame: Boolean,
+        val resolveInfo: ResolveInfo? = null
     ) {
         fun componentName(): ComponentName = ComponentName(pkg, activityName)
     }
@@ -36,7 +37,8 @@ internal object AppCatalog {
         val sequenceNumber: Int,
         val localeTag: String,
         val entries: List<Entry>,
-        val tvPackages: Set<String>
+        val tvPackages: Set<String>,
+        val leanbackResolveInfos: List<ResolveInfo> = emptyList()
     ) {
         val byPackage: Map<String, Entry> by lazy(LazyThreadSafetyMode.NONE) { entries.associateBy { it.pkg } }
     }
@@ -99,9 +101,11 @@ internal object AppCatalog {
         val self = app.packageName
         val unique = LinkedHashMap<String, ResolveInfo>()
         val tv = HashSet<String>()
+        var leanbackRaw: List<ResolveInfo> = emptyList()
         for (cat in arrayOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
             val list = runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(cat), 0) }
                 .getOrDefault(emptyList())
+            if (cat == Intent.CATEGORY_LEANBACK_LAUNCHER) leanbackRaw = list
             for (info in list) {
                 val ai = info.activityInfo ?: continue
                 if (!ai.exported) continue
@@ -132,9 +136,9 @@ internal object AppCatalog {
                 cached = CachedLabel(lastUpdate, clean, localeTag)
                 labelCache[pkg] = cached
             }
-            entries.add(Entry(pkg, ai.name, cached.label, pkg in tv, firstInstall, lastUpdate, isGame))
+            entries.add(Entry(pkg, ai.name, cached.label, pkg in tv, firstInstall, lastUpdate, isGame, info))
         }
         labelCache.keys.retainAll(unique.keys)
-        return Snapshot(seq, localeTag, entries, tv)
+        return Snapshot(seq, localeTag, entries, tv, leanbackRaw)
     }
 }

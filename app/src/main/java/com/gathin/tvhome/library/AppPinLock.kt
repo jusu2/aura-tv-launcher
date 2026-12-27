@@ -1,5 +1,6 @@
 package com.gathin.tvhome.library
 
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.glass.GlassOverlays
@@ -30,13 +31,11 @@ import java.security.SecureRandom
  * stores only salted SHA-256 digests, and adds zero overhead when an app is unlocked.
  */
 object AppPinLock {
-    private const val PREFS = "aura_app_lock"
     private const val KEY_SALT = "pin_salt"
     private const val KEY_HASH = "pin_hash"
     const val PIN_LENGTH = 4
 
-    private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context): SharedPreferences = LauncherPrefs.appLock(context)
 
     fun hasPin(context: Context): Boolean = !prefs(context).getString(KEY_HASH, null).isNullOrEmpty()
 

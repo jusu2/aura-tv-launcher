@@ -18,6 +18,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.cards.CardPromptController
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.DesktopBridge
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.core.SafeModeGuard
 import com.gathin.tvhome.glass.DesktopToneCoordinator
 import com.gathin.tvhome.glass.DockDecoration
@@ -348,7 +350,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                 chrome.setOverlayDepth(open)
                 wallpaperPlayer.onOverlayStateChanged(open)
             }
-            override fun onRotateWallpaperRequested() = wallpaperPlayer.rotateNextNow()
+            override fun onRotateWallpaperRequested(userInitiated: Boolean) = wallpaperPlayer.rotateNextNow(userInitiated)
             override fun onNetworkStatus(status: NetworkStatus) = header.applyNetworkStatus(status)
             override fun hasWifiNoInternetTint() = header.hasWifiNoInternetTint()
             override fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?) {
@@ -402,8 +404,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         if (diff.wallpaperChanged) wallpaperPlayer.reloadConfig(nextCfg, sourceChanged)
     }
 
-    private fun settingsRevision(): Long =
-        getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getLong(Config.SETTINGS_REVISION_KEY, 0)
+    private fun settingsRevision(): Long = LauncherPrefs.settingsRevision(this)
 
     private fun openLauncherSettings() {
         @Suppress("DEPRECATION") startActivityForResult(Intent(this, LauncherSettingsActivity::class.java), LAUNCHER_SETTINGS_REQUEST)
@@ -436,7 +437,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     override fun onResume() {
         super.onResume()
         Motion.syncDisplayRefreshRate(this)
-        if (!SettingsLiveBridge.isOverlayOpen() && chrome.isDepthOffset()) chrome.setOverlayDepth(false)
+        if (!DesktopBridge.isOverlayOpen() && chrome.isDepthOffset()) chrome.setOverlayDepth(false)
         val currentRev = settingsRevision()
         if (Config.settingsChanged(settingsRevision, currentRev)) {
             val nextCfg = Config.cached(this) ?: Config.fastForColdStart(this)
@@ -484,7 +485,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         ui.onPause()
         tileLoader.onPause(); systemMonitors.onPause()
         root.removeCallbacks(showIdleClock); reorderController.endReorder()
-        if (!SettingsLiveBridge.isOverlayOpen()) wallpaperPlayer.stop()
+        if (!DesktopBridge.isOverlayOpen()) wallpaperPlayer.stop()
         adapter.settleTileMotion(); dockDecoration?.settle(); focusHighlight.settle()
         backdropController.onPause(); header.onPause(); heroShelf.onPause()
         gridNavigator.cancelPendingFocusScroll(); cardPromptController.onPause()
@@ -512,7 +513,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) {
-            heroShelf.hideHero(cfg.animations && !SettingsLiveBridge.isOverlayOpen(), cfg.reducedMotion)
+            heroShelf.hideHero(cfg.animations && !DesktopBridge.isOverlayOpen(), cfg.reducedMotion)
             return
         }
         grid.post {

@@ -27,6 +27,7 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.LauncherPrefs
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Coordinates Home, Settings, Volume, and custom app key routing via AccessibilityService. */
@@ -122,7 +123,7 @@ class HomeKeyService : AccessibilityService() {
         frontAppScancodes = RemoteKeys.parseFrontAppScancodes(config.appKeys)
         automaticHomeRedirect = config.stockHomeRedirect.isEmpty()
         updateStockHome(if (automaticHomeRedirect) DefaultHome.redirectPackage(this) else config.stockHomeRedirect)
-        val openOnStart = if (config.openOnStartChoice) getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getString(OpenOnStart.KEY, "").orEmpty() else ""
+        val openOnStart = if (config.openOnStartChoice) LauncherPrefs.settings(this).getString(OpenOnStart.KEY, "").orEmpty() else ""
         powerOnLiveTv = if (config.powerOnHome && !config.bootToLiveTv && config.liveTvPackage != openOnStart) config.liveTvPackage else ""
         powerOnAlways = config.powerOnHomeAlways && !config.bootToLiveTv && openOnStart.isEmpty()
         if (powerOnLiveTv.isNotEmpty() || powerOnAlways) armPowerOnHome()
@@ -234,7 +235,7 @@ class HomeKeyService : AccessibilityService() {
 
     private fun probeAtBoot() {
         val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
-        val prefs = getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE)
+        val prefs = LauncherPrefs.bootState(this)
         if (!firstBindAfterBoot(boot, prefs.getInt("probe_boot", -1), SystemClock.elapsedRealtime())) return
         prefs.edit().putInt("probe_boot", boot).apply()
         runCatching { startActivity(Intent(this, ProbeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
@@ -406,19 +407,10 @@ object VolumeKeys {
 /** Keeps HomeKeyService enabled across OEM kills using Direct-Boot-safe Device Protected Storage. */
 object GuardKeep {
     const val ACTION = "com.gathin.tvhome.GUARD"
-    private const val PREFS = "guard"
     private const val KEY_OFF = "off_in_standby"
     private var screenOn: BroadcastReceiver? = null
-    @Volatile private var migrated = false
 
-    private fun guardPrefs(context: Context): android.content.SharedPreferences {
-        val deCtx = context.createDeviceProtectedStorageContext()
-        if (!migrated && context.getSystemService(UserManager::class.java)?.isUserUnlocked == true) {
-            migrated = true
-            runCatching { deCtx.moveSharedPreferencesFrom(context, PREFS) }
-        }
-        return deCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    }
+    private fun guardPrefs(context: Context): android.content.SharedPreferences = LauncherPrefs.guardDe(context)
 
     fun offInStandby(context: Context): Boolean = guardPrefs(context).getBoolean(KEY_OFF, false)
 
@@ -471,7 +463,6 @@ object GuardKeep {
 
 /** Restores recorded accessibility key helpers via bounded IO pool without blanking active services. */
 object ServiceRepair {
-    private const val PREFS = "accessibility_helpers"
     private val repairing = AtomicBoolean(false)
 
     fun connected(context: Context, service: Class<*>) {
@@ -515,7 +506,7 @@ object ServiceRepair {
         return now == expected.orEmpty() && Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, updated)
     }
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = LauncherPrefs.a11yHelpers(context)
 }
 
 /** NotificationListenerService whose rebind revives HomeKeyService after OEM force-stops. */
@@ -569,7 +560,7 @@ object BootHome {
         if (!quickBoot) {
             val boot = OpenOnStart.boot(context)
             if (boot < 0) return false
-            val prefs = context.getSharedPreferences(OpenOnStart.BOOT_PREFS, Context.MODE_PRIVATE)
+            val prefs = LauncherPrefs.bootState(context)
             if (!due(boot, prefs.getInt(SHOWN_BOOT, -1), uptime)) return true
         }
         return try {
@@ -588,7 +579,7 @@ object BootHome {
         if (recorded || SystemClock.elapsedRealtime() >= WINDOW_MS) return
         val boot = OpenOnStart.boot(context)
         if (boot < 0) return
-        val prefs = context.getSharedPreferences(OpenOnStart.BOOT_PREFS, Context.MODE_PRIVATE)
+        val prefs = LauncherPrefs.bootState(context)
         if (prefs.getInt(SHOWN_BOOT, -1) != boot) prefs.edit().putInt(SHOWN_BOOT, boot).apply()
         recorded = true
         Log.i("AuraBoot", "Home created at ${SystemClock.elapsedRealtime()}ms")
@@ -617,7 +608,7 @@ object OpenOnStart {
     fun boot(ctx: Context): Int = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     fun skipThisBoot(ctx: Context) {
-        ctx.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE).edit().putInt(BOOT_KEY, boot(ctx)).apply()
+        LauncherPrefs.bootState(ctx).edit().putInt(BOOT_KEY, boot(ctx)).apply()
     }
 
     fun intent(pm: PackageManager, pkg: String): Intent? =

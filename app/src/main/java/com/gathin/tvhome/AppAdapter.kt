@@ -8,6 +8,8 @@ import com.gathin.tvhome.glass.TileRimDrawable
 import com.gathin.tvhome.glass.WallpaperTone
 import com.gathin.tvhome.glass.applyTextShadow
 import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.library.AppArtworkLoader
+import com.gathin.tvhome.library.AppCatalog
 import com.gathin.tvhome.library.LibraryApps
 import com.gathin.tvhome.motion.LaunchMotion
 import com.gathin.tvhome.motion.Motion
@@ -16,7 +18,6 @@ import com.gathin.tvhome.platform.AppLaunchRouter
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Outline
 import android.graphics.PixelFormat
@@ -25,7 +26,6 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.DisplayMetrics
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -269,17 +269,16 @@ open class AppAdapter internal constructor(
 
     fun currentCardCornerRadiusDp(): Int = cardCornerRadius
 
-    fun prepare(cards: List<Cards.Card>, leanback: List<ResolveInfo>): Snapshot {
+    internal fun prepare(cards: List<Cards.Card>, catalog: AppCatalog.Snapshot): Snapshot {
         val pm = ctx.packageManager
-        val found = ArrayList(leanback)
+        val found = ArrayList(catalog.leanbackResolveInfos)
         val tvPackages = found.mapNotNullTo(HashSet()) { it.activityInfo?.packageName }
         val added = HashSet(LibraryApps.load(ctx)).apply { addAll(libraryPreload) }
         val removed = LibraryApps.loadRemoved(ctx)
         if (added.isNotEmpty()) {
             val seenTv = HashSet(tvPackages)
-            for (ri in pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
-                val pkg = ri.activityInfo?.packageName ?: continue
-                if (pkg in added && seenTv.add(pkg)) found.add(ri)
+            for (pkg in added) {
+                if (seenTv.add(pkg)) catalog.byPackage[pkg]?.resolveInfo?.let(found::add)
             }
         }
         val cardByPkg = cards.associateBy { it.pkg }
@@ -356,23 +355,6 @@ open class AppAdapter internal constructor(
         diff.dispatchUpdatesTo(this)
     }
 
-    private fun bundledBanner(name: String?): Drawable? {
-        if (name == null || !name.startsWith("banner_")) return null
-        val id = ctx.resources.getIdentifier(name, "drawable", ctx.packageName)
-        return if (id != 0) ctx.getDrawable(id) else null
-    }
-
-    private fun loadBanner(pm: PackageManager, ri: ResolveInfo): Drawable? {
-        val ai = ri.activityInfo
-        val id = if (ai.banner != 0) ai.banner else ai.applicationInfo.banner
-        var banner: Drawable? = if (id != 0) runCatching {
-            val density = maxOf(DisplayMetrics.DENSITY_XHIGH, ctx.resources.displayMetrics.densityDpi)
-            pm.getResourcesForApplication(ai.applicationInfo).getDrawableForDensity(id, density, null)
-        }.getOrNull() else null
-        if (banner == null) banner = ai.loadBanner(pm)
-        return banner?.takeIf { isBannerShaped(it.intrinsicWidth, it.intrinsicHeight) }
-    }
-
     fun clear() {
         artworkGeneration++; lastMotionFocus = -1
         val count = items.size
@@ -395,28 +377,23 @@ open class AppAdapter internal constructor(
                 val pm = ctx.packageManager
                 val bannerMax = ArtworkBudget.bannerBounds(tileTargetW, tileTargetH, cardFocusScale)
                 val iconMax = ArtworkBudget.iconBound(tileTargetH, cardFocusScale)
-                val custom = AppCustomizationManager.getInstance(ctx).getCustomDrawable(entry.pkg, bannerMax[0], bannerMax[1])
-
-                if (custom != null) {
-                    banner = custom
-                } else if (!uniformTiles || entry.kind == Entry.CARD) {
-                    banner = bundledBanner(appBanners[entry.pkg]) ?: entry.artworkSource?.let { loadBanner(pm, it) }
-                    banner = ArtworkBudget.capBitmapDrawable(ctx.resources, banner, bannerMax[0], bannerMax[1])
-                }
-
-                if (banner == null) {
-                    val rawIcon = entry.artworkSource?.let { loadHighResIcon(pm, it) }
-                    icon = ArtworkBudget.capBitmapDrawable(ctx.resources, rawIcon, iconMax, iconMax)
-                }
-
-                if (color == 0) {
-                    color = if (banner == null) ColorEngine.extractDominantColor(icon)
-                    else ColorEngine.extractVividColor(banner)
-                }
-
-                if (banner == null) {
-                    plate = ColorEngine.buildTileBackdrop(icon, if (color != 0) color else ColorEngine.DEFAULT_BANNER_FALLBACK, ICON_SHARE)
-                }
+                val loaded = AppArtworkLoader.loadTileArtwork(
+                    context = ctx,
+                    pm = pm,
+                    pkg = entry.pkg,
+                    resolveInfo = entry.artworkSource,
+                    bundledBannerName = appBanners[entry.pkg],
+                    allowBanner = !uniformTiles || entry.kind == Entry.CARD,
+                    bannerMaxW = bannerMax[0],
+                    bannerMaxH = bannerMax[1],
+                    iconMax = iconMax,
+                    fixedAccent = entry.fixedAccent,
+                    iconShare = ICON_SHARE
+                )
+                banner = loaded.banner
+                icon = loaded.icon
+                color = loaded.accent
+                plate = loaded.backdropColors
             } catch (e: Throwable) {
                 if (e is Error && e !is OutOfMemoryError) throw e
                 Log.w("AppAdapter", "Unable to load artwork for ${entry.pkg}", e)
@@ -568,19 +545,6 @@ open class AppAdapter internal constructor(
             return
         }
         runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${e.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    private fun loadHighResIcon(pm: PackageManager, ri: ResolveInfo): Drawable? {
-        val ai = ri.activityInfo ?: return null
-        val iconRes = if (ai.icon != 0) ai.icon else ai.applicationInfo.icon
-        if (iconRes != 0) {
-            val loaded = runCatching {
-                val dpi = maxOf(DisplayMetrics.DENSITY_XXHIGH, ctx.resources.displayMetrics.densityDpi)
-                pm.getResourcesForApplication(ai.applicationInfo).getDrawableForDensity(iconRes, dpi, null)
-            }.getOrNull()
-            if (loaded != null) return loaded
-        }
-        return runCatching { ri.loadIcon(pm) }.getOrNull()
     }
 
     private fun bindArtwork(h: Holder, e: Entry) {
@@ -873,7 +837,7 @@ open class AppAdapter internal constructor(
             a.kind == b.kind && a.label == b.label && a.name == b.name
                 && a.fixedAccent == b.fixedAccent && a.ambient == b.ambient && a.banner === b.banner && a.icon === b.icon
 
-        fun isBannerShaped(width: Int, height: Int): Boolean = width <= 0 || height <= 0 || width >= height * 1.4f
+        fun isBannerShaped(width: Int, height: Int): Boolean = AppArtworkLoader.isBannerShaped(width, height)
 
         fun cornerRadius(tileWidthPx: Int, density: Float, cornerRadiusDp: Int = 22): Float {
             val scaled = cornerRadiusDp.coerceAtLeast(0) * density * minOf(1f, tileWidthPx / (DESIGN_W_DP * density))

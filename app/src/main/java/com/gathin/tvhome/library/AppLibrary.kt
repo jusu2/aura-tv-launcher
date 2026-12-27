@@ -1,10 +1,9 @@
 package com.gathin.tvhome.library
 
 import com.gathin.tvhome.AppAdapter
-import com.gathin.tvhome.ArtworkBudget
 import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.R
-import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.core.DesktopBridge
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.core.AtomicFiles
 import com.gathin.tvhome.glass.GlassDialogBuilder
@@ -236,7 +235,7 @@ class AppLibraryDialog(
             closed = true; loader.shutdownNow(); main.removeCallbacksAndMessages(null)
             dismissActions(); stopHighlight(); icons.clear()
             (panel.rootView as? ViewGroup)?.let(GlassOverlays::popHost)
-            if (overlayDepthAcquired) { overlayDepthAcquired = false; SettingsLiveBridge.releaseOverlay() }
+            if (overlayDepthAcquired) { overlayDepthAcquired = false; DesktopBridge.releaseOverlay() }
             AppAdapter.recordModalDismiss()
             dismissed.run()
         }
@@ -279,7 +278,7 @@ class AppLibraryDialog(
         if (popup.isShowing) popup.dismiss()
         else if (!closed) {
             closed = true; loader.shutdownNow(); main.removeCallbacksAndMessages(null)
-            if (overlayDepthAcquired) { overlayDepthAcquired = false; SettingsLiveBridge.releaseOverlay() }
+            if (overlayDepthAcquired) { overlayDepthAcquired = false; DesktopBridge.releaseOverlay() }
             dismissed.run()
         }
     }
@@ -293,7 +292,7 @@ class AppLibraryDialog(
         (panel.rootView as? ViewGroup)?.let(GlassOverlays::pushHost)
         if (!overlayDepthAcquired) {
             overlayDepthAcquired = true
-            SettingsLiveBridge.acquireOverlay()
+            DesktopBridge.acquireOverlay()
         }
         Motion.fadeInPanel(panel, reducedMotion)
     }
@@ -414,9 +413,7 @@ class AppLibraryDialog(
             if (closed) return@execute
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             val bound = maxOf(192, dp(120))
-            val raw = runCatching { pm.getActivityIcon(app.componentName()) }.getOrNull()
-                ?: runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
-            val loaded = raw?.let { runCatching { ArtworkBudget.capBitmapDrawable(activity.resources, it, bound, bound) }.getOrNull() }
+            val loaded = AppArtworkLoader.loadCappedAppIcon(activity, pm, app.componentName(), pkg, bound)
             main.post {
                 iconsLoading.remove(pkg)
                 if (closed) return@post

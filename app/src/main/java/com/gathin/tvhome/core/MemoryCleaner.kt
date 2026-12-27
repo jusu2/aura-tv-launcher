@@ -143,7 +143,7 @@ object MemoryCleaner {
             ime?.let(ComponentName::unflattenFromString)?.packageName?.let(::add)
         }
         runCatching {
-            val sp = app.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
+            val sp = LauncherPrefs.settings(app)
             sp.getString(UniversalWallpaperEngine.KEY_PLUGIN_COMPONENT, null)
                 ?.let(ComponentName::unflattenFromString)?.packageName?.let(::add)
             Config.cached(app)?.vpnApp?.takeIf { it.isNotEmpty() }?.let(::add)

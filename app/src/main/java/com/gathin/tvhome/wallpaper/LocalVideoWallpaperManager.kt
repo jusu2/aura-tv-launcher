@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.core.LauncherPrefs
 import com.gathin.tvhome.core.UrlSafety
 import java.io.File
 import java.io.FileOutputStream
@@ -22,7 +23,6 @@ internal object LocalVideoWallpaperManager {
     const val MIN_FREE_RESERVE_BYTES = 250L * 1024 * 1024
     const val MAX_SINGLE_VIDEO_BYTES = 120L * 1024 * 1024
     const val CACHE_PREFIX = "aura_vid_"
-    private const val PREF_TITLES = "local_video_titles"
     private val inFlight = HashSet<String>()
 
     data class Preset(val id: String, val titleRes: Int, val approxMb: Int, val url: String)
@@ -116,20 +116,20 @@ internal object LocalVideoWallpaperManager {
 
     fun titleFor(ctx: Context?, file: File?): String {
         file ?: return ""
-        ctx?.getSharedPreferences(PREF_TITLES, Context.MODE_PRIVATE)?.getString(file.name, null)
+        ctx?.let(LauncherPrefs::localVideoTitles)?.getString(file.name, null)
             ?.takeIf { it.isNotEmpty() }?.let { return it }
         return file.name.substringBeforeLast('.')
     }
 
     fun deleteManagedVideo(ctx: Context?, file: File?): Boolean {
         if (!isManagedVideo(file) || !file!!.delete()) return false
-        ctx?.getSharedPreferences(PREF_TITLES, Context.MODE_PRIVATE)?.edit()?.remove(file.name)?.apply()
+        ctx?.let(LauncherPrefs::localVideoTitles)?.edit()?.remove(file.name)?.apply()
         return true
     }
 
     fun clearManagedCache(ctx: Context): Int {
         val entries = directory(ctx).listFiles() ?: return 0
-        val editor = ctx.getSharedPreferences(PREF_TITLES, Context.MODE_PRIVATE).edit()
+        val editor = LauncherPrefs.localVideoTitles(ctx).edit()
         var count = 0
         for (e in entries) {
             if (e.isFile && e.name.endsWith(".tmp")) e.delete()
@@ -254,7 +254,7 @@ internal object LocalVideoWallpaperManager {
             }
             Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             target.setLastModified(System.currentTimeMillis())
-            app.getSharedPreferences(PREF_TITLES, Context.MODE_PRIVATE).edit().putString(target.name, title).apply()
+            LauncherPrefs.localVideoTitles(app).edit().putString(target.name, title).apply()
             evictToMakeRoom(dir, 0L, target, MAX_CACHE_BYTES, MIN_FREE_RESERVE_BYTES, dir.usableSpace)
             return target
         } finally {

@@ -16,7 +16,7 @@ import com.gathin.tvhome.Config
 import com.gathin.tvhome.PoetryCatalog
 import com.gathin.tvhome.R
 import com.gathin.tvhome.SculptedClock
-import com.gathin.tvhome.SettingsLiveBridge
+import com.gathin.tvhome.core.DesktopBridge
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.ClockToneTokens
 import com.gathin.tvhome.glass.HeaderDefaults
@@ -193,7 +193,7 @@ internal class HomeHeaderBinder(
 
     fun applyToneTokens(clockTokens: ClockToneTokens, headerTokens: HeaderToneTokens, accent: Int, animate: Boolean) {
         if (!::headerTint.isInitialized) return
-        headerTint.applyTokens(clockTokens, headerTokens, accent, animate && (ui.isResumed || SettingsLiveBridge.isOverlayOpen()))
+        headerTint.applyTokens(clockTokens, headerTokens, accent, animate && (ui.isResumed || DesktopBridge.isOverlayOpen()))
     }
 
     fun onResume() {
