@@ -15,6 +15,7 @@ import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.wallpaper.LocalVideoWallpaperManager
 import com.gathin.tvhome.wallpaper.PluginWallpaperManager
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
+import com.gathin.tvhome.wallpaper.WallpaperRotation
 
 /**
  * Owns the local dynamic video wallpaper manager UI flows inside LauncherSettingsActivity,
@@ -128,6 +129,7 @@ internal class LocalVideoSettingsController(
                         if (which == files.size) {
                             AppExecutors.io().execute {
                                 val cleared = LocalVideoWallpaperManager.clearManagedCache(app)
+                                WallpaperRotation.invalidateCache()
                                 activity.postIfAlive {
                                     GlassHud.show(activity, activity.getString(R.string.local_video_cleared, cleared))
                                     refreshSummary()
@@ -137,6 +139,7 @@ internal class LocalVideoSettingsController(
                             val target = files[which]; val title = titles[which]
                             AppExecutors.io().execute {
                                 if (LocalVideoWallpaperManager.deleteManagedVideo(app, target)) {
+                                    WallpaperRotation.invalidateCache()
                                     activity.postIfAlive {
                                         GlassHud.show(activity, activity.getString(R.string.local_video_deleted, title))
                                         refreshSummary()

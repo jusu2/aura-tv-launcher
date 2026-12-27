@@ -72,37 +72,34 @@ class WallpaperCaptionsTest {
     }
 }
 
-/** Verifies cyclic rotation and bounded fallback across the 4-source wallpaper carousel. */
+/** Verifies cyclic rotation and bounded fallback across the 3 active visual wallpaper sources (never blank SOURCE_NONE). */
 class WallpaperCarouselTest {
 
     @Test
-    fun cycleStartsAtDefaultGlowThenBingPluginAndLocal() {
-        assertEquals(4, WallpaperCarousel.size())
-        assertEquals(UniversalWallpaperEngine.SOURCE_NONE, WallpaperCarousel.sourceAt(0))
-        assertEquals(UniversalWallpaperEngine.SOURCE_BING_4K, WallpaperCarousel.sourceAt(1))
-        assertEquals(UniversalWallpaperEngine.SOURCE_PLUGIN, WallpaperCarousel.sourceAt(2))
-        assertEquals(UniversalWallpaperEngine.SOURCE_LOCAL, WallpaperCarousel.sourceAt(3))
-        assertEquals(UniversalWallpaperEngine.SOURCE_NONE, WallpaperCarousel.sourceAt(4))
+    fun cycleRotatesAcrossBingPluginAndLocalWithoutBlankSlot() {
+        assertEquals(3, WallpaperCarousel.size())
+        assertEquals(UniversalWallpaperEngine.SOURCE_BING_4K, WallpaperCarousel.sourceAt(0))
+        assertEquals(UniversalWallpaperEngine.SOURCE_PLUGIN, WallpaperCarousel.sourceAt(1))
+        assertEquals(UniversalWallpaperEngine.SOURCE_LOCAL, WallpaperCarousel.sourceAt(2))
+        assertEquals(UniversalWallpaperEngine.SOURCE_BING_4K, WallpaperCarousel.sourceAt(3))
     }
 
     @Test
     fun cursorWrapsAndNormalizesNegativeIndices() {
         assertEquals(1, WallpaperCarousel.nextCursor(0))
         assertEquals(2, WallpaperCarousel.nextCursor(1))
-        assertEquals(3, WallpaperCarousel.nextCursor(2))
-        assertEquals(0, WallpaperCarousel.nextCursor(3))
-        assertEquals(3, WallpaperCarousel.normalizeIndex(-1))
+        assertEquals(0, WallpaperCarousel.nextCursor(2))
+        assertEquals(2, WallpaperCarousel.normalizeIndex(-1))
         assertEquals(UniversalWallpaperEngine.SOURCE_LOCAL, WallpaperCarousel.sourceAt(-1))
     }
 
     @Test
-    fun candidateAtWalksAllFourSlotsAndStopsAfterFourth() {
-        assertEquals(UniversalWallpaperEngine.SOURCE_PLUGIN, WallpaperCarousel.candidateAt(2, 0))
-        assertEquals(UniversalWallpaperEngine.SOURCE_LOCAL, WallpaperCarousel.candidateAt(2, 1))
-        assertEquals(UniversalWallpaperEngine.SOURCE_NONE, WallpaperCarousel.candidateAt(2, 2))
-        assertEquals(UniversalWallpaperEngine.SOURCE_BING_4K, WallpaperCarousel.candidateAt(2, 3))
-        assertNull(WallpaperCarousel.candidateAt(2, 4))
-        assertNull(WallpaperCarousel.candidateAt(2, -1))
+    fun candidateAtWalksAllThreeSlotsAndStopsAfterThird() {
+        assertEquals(UniversalWallpaperEngine.SOURCE_PLUGIN, WallpaperCarousel.candidateAt(1, 0))
+        assertEquals(UniversalWallpaperEngine.SOURCE_LOCAL, WallpaperCarousel.candidateAt(1, 1))
+        assertEquals(UniversalWallpaperEngine.SOURCE_BING_4K, WallpaperCarousel.candidateAt(1, 2))
+        assertNull(WallpaperCarousel.candidateAt(1, 3))
+        assertNull(WallpaperCarousel.candidateAt(1, -1))
     }
 }
 

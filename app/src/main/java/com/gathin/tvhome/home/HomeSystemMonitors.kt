@@ -46,6 +46,7 @@ internal class HomeSystemMonitors(
         fun onInputsChanged()
         fun onMinuteTick()
         fun onOverlayStateChanged(open: Boolean)
+        fun onRotateWallpaperRequested()
         fun onNetworkStatus(status: NetworkStatus)
         fun hasWifiNoInternetTint(): Boolean
         fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?, iconStyle: Int?)
@@ -65,6 +66,9 @@ internal class HomeSystemMonitors(
         override fun onLiveSettingsChanged() = this@HomeSystemMonitors.onLiveSettingsChanged()
         override fun onOverlayStateChanged(open: Boolean) {
             handler.post { if (host.isUiAlive()) host.onOverlayStateChanged(open) }
+        }
+        override fun onRotateWallpaperRequested() {
+            handler.post { if (host.isUiAlive()) host.onRotateWallpaperRequested() }
         }
     }
 

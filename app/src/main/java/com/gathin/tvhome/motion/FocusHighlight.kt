@@ -254,6 +254,11 @@ class FocusHighlight(
         if (cornerRadius != cornerRadiusDp) { cornerRadius = cornerRadiusDp; refit() }
     }
 
+    /** Re-evaluates target geometry (e.g. live 16:9 <-> 1:1 minimal puck switch behind Settings overlay). */
+    fun refitNow() {
+        card?.let { if (shown && it.isAttachedToWindow) fit() }
+    }
+
     private fun refit() { card?.let { if (it.isFocused && it.isAttachedToWindow) fit() } }
 
     private fun fit() {
@@ -261,11 +266,19 @@ class FocusHighlight(
         if (c.width <= 0 || c.parent == null) return
         rect.set(0, 0, c.width, c.height)
         root.offsetDescendantRectToMyCoords(c, rect)
-        val w = (c.width * scale + 2 * pad).toInt(); val h = (c.height * scale + 2 * pad).toInt()
+        val puckPx = (c.getTag(R.id.tile_focus_puck_px) as? Int)?.takeIf { it > 0 } ?: 0
+        val targetW = if (puckPx > 0) minOf(puckPx, c.width) else c.width
+        val targetH = if (puckPx > 0) minOf(puckPx, c.height) else c.height
+        val w = (targetW * scale + 2 * pad).toInt(); val h = (targetH * scale + 2 * pad).toInt()
         if (glass.layoutParams.width != w || glass.layoutParams.height != h) {
             glass.layoutParams = glass.layoutParams.apply { width = w; height = h }
         }
-        glass.setRadius(if (scaleRadiusWithTile) AppAdapter.cornerRadius(c.width, density, cornerRadius) * scale else cornerRadius * density)
+        val baseRadius = when {
+            puckPx > 0 -> com.gathin.tvhome.icons.TileArtworkEngine.minimalPuckRadiusPx(targetW)
+            scaleRadiusWithTile -> AppAdapter.cornerRadius(c.width, density, cornerRadius)
+            else -> cornerRadius * density
+        }
+        glass.setRadius(if (puckPx > 0 || scaleRadiusWithTile) baseRadius * scale else baseRadius)
         val x = rect.exactCenterX() - w / 2f; val y = rect.exactCenterY() - h / 2f - lift
         if (!shown) {
             springX.cancel(); springY.cancel(); anchor.reset(x, y)

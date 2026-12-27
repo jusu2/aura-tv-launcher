@@ -19,7 +19,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.cards.CardPromptController
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.SafeModeGuard
+import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.DockDecoration
+import com.gathin.tvhome.glass.WallpaperTone
 import com.gathin.tvhome.glass.GlassView
 import com.gathin.tvhome.glass.TopFade
 import com.gathin.tvhome.home.HeroShelfController
@@ -182,10 +184,14 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun initWallpaperListeners() {
-        wallpaperPlayer.setColorListener { accent ->
+        wallpaperPlayer.setToneListener { tone ->
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && ::header.isInitialized) {
-                    header.applyDynamicHeaderColor(accent, cfg.animations && !cfg.reducedMotion)
+                    val anim = cfg.animations && !cfg.reducedMotion
+                    header.applyWallpaperTone(tone, anim)
+                    heroShelf.applyWallpaperTone(tone, anim)
+                    if (::adapter.isInitialized) adapter.applyWallpaperTone(tone)
+                    dockDecoration?.setDarkPageDots(tone.isBrightBottom, ColorEngine.deepHarmonicInk(tone.accent))
                 }
             }
         }
@@ -199,9 +205,20 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                 )
                 if (!changed) return@runOnUiThread
                 if (!mediaActive && backdropController.isAmbientActive() && focusPos < adapter.appCount()) {
-                    header.applyAppHeaderAccent(adapter.ambientColorAt(focusPos))
+                    val appAccent = adapter.ambientColorAt(focusPos)
+                    val anim = cfg.animations && !cfg.reducedMotion
+                    header.applyAppHeaderAccent(appAccent)
+                    val ambientTone = WallpaperTone(ColorEngine.tuneAccentForHeader(appAccent), 0f, 0f)
+                    heroShelf.applyWallpaperTone(ambientTone, anim)
+                    adapter.applyWallpaperTone(ambientTone)
+                    dockDecoration?.setDarkPageDots(false, 0)
                 } else if (mediaActive) {
-                    header.applyDynamicHeaderColor(0, cfg.animations && !cfg.reducedMotion)
+                    val tone = wallpaperPlayer.currentTone()
+                    val anim = cfg.animations && !cfg.reducedMotion
+                    header.applyWallpaperTone(tone, anim)
+                    heroShelf.applyWallpaperTone(tone, anim)
+                    adapter.applyWallpaperTone(tone)
+                    dockDecoration?.setDarkPageDots(tone.isBrightBottom, ColorEngine.deepHarmonicInk(tone.accent))
                 }
             }
         }
@@ -333,14 +350,23 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             override fun onTimeChanged() = header.updateClockVisibility()
             override fun onInputsChanged() { if (::inputController.isInitialized) inputController.updateInputsButton() }
             override fun onMinuteTick() { header.updateGreeting(); backdropController.updateSky(); wallpaperPlayer.update() }
-            override fun onOverlayStateChanged(open: Boolean) = chrome.setOverlayDepth(open)
+            override fun onOverlayStateChanged(open: Boolean) {
+                chrome.setOverlayDepth(open)
+                wallpaperPlayer.onOverlayStateChanged(open)
+            }
+            override fun onRotateWallpaperRequested() = wallpaperPlayer.rotateNextNow()
             override fun onNetworkStatus(status: NetworkStatus) = header.applyNetworkStatus(status)
             override fun hasWifiNoInternetTint() = header.hasWifiNoInternetTint()
             override fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?, iconStyle: Int?) {
-                if (dockOpacity != null) dockDecoration?.setOpacity(dockOpacity)
+                if (dockOpacity != null) {
+                    dockDecoration?.setOpacity(dockOpacity)
+                    if (::adapter.isInitialized) adapter.setDockOpacity(dockOpacity)
+                }
                 if (cardRadiusDp != null) applyCardCornerRadiusDp(cardRadiusDp)
                 if (iconStyle != null && ::adapter.isInitialized && iconStyle != adapter.currentGlobalIconStyle()) {
-                    adapter.setGlobalIconStyle(iconStyle); tileLoader.reloadApps(false)
+                    adapter.setGlobalIconStyle(iconStyle)
+                    tileLoader.reloadApps(false)
+                    grid.post { focusHighlight.refitNow() }
                 }
             }
             override fun applyHotReload(nextCfg: Config, diff: SettingsDiff, newRevision: Long) =
@@ -363,7 +389,10 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun applyVisualDelta(nextCfg: Config, dock: Boolean, radius: Boolean, wallpaper: Boolean) {
-        if (dock) dockDecoration?.setOpacity(nextCfg.dockOpacity)
+        if (dock) {
+            dockDecoration?.setOpacity(nextCfg.dockOpacity)
+            if (::adapter.isInitialized) adapter.setDockOpacity(nextCfg.dockOpacity)
+        }
         if (radius) applyCardCornerRadiusDp(Config.cardCornerRadiusDp(nextCfg.cardCornerRadius))
         if (wallpaper) {
             val sourceChanged = cfg.wallpaperEnabled != nextCfg.wallpaperEnabled || cfg.wallpaperSource != nextCfg.wallpaperSource
@@ -376,9 +405,16 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private fun applyHotReloadSettings(nextCfg: Config, diff: SettingsDiff, newRevision: Long) {
         val sourceChanged = cfg.wallpaperEnabled != nextCfg.wallpaperEnabled || cfg.wallpaperSource != nextCfg.wallpaperSource
         cfg = nextCfg; settingsRevision = newRevision
-        if (diff.dockOpacityChanged) dockDecoration?.setOpacity(nextCfg.dockOpacity)
+        if (diff.dockOpacityChanged) {
+            dockDecoration?.setOpacity(nextCfg.dockOpacity)
+            adapter.setDockOpacity(nextCfg.dockOpacity)
+        }
         if (diff.cardCornerRadiusChanged) applyCardCornerRadiusDp(Config.cardCornerRadiusDp(nextCfg.cardCornerRadius))
-        if (diff.iconStyleChanged) { adapter.setGlobalIconStyle(nextCfg.iconStyle); tileLoader.reloadApps(false) }
+        if (diff.iconStyleChanged) {
+            adapter.setGlobalIconStyle(nextCfg.iconStyle)
+            tileLoader.reloadApps(false)
+            grid.post { focusHighlight.refitNow() }
+        }
         if (diff.wallpaperChanged) wallpaperPlayer.reloadConfig(nextCfg, sourceChanged)
     }
 
@@ -464,7 +500,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         ui.onPause()
         tileLoader.onPause(); systemMonitors.onPause()
         root.removeCallbacks(showIdleClock); reorderController.endReorder()
-        wallpaperPlayer.stop(); adapter.settleTileMotion(); dockDecoration?.settle(); focusHighlight.settle()
+        if (!SettingsLiveBridge.isOverlayOpen()) wallpaperPlayer.stop()
+        adapter.settleTileMotion(); dockDecoration?.settle(); focusHighlight.settle()
         backdropController.onPause(); header.onPause(); heroShelf.onPause()
         gridNavigator.cancelPendingFocusScroll(); cardPromptController.onPause()
         appLibrary?.close(); chrome.dismissOpenPopup()
@@ -472,6 +509,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
 
     override fun onStop() {
         super.onStop()
+        wallpaperPlayer.stop()
         ui.onStop(); systemMonitors.onStop(); header.onStop(); tileLoader.onStop()
         handler.postDelayed(releaseHiddenVideo, 30_000)
     }

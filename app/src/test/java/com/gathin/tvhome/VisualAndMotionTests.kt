@@ -3,7 +3,9 @@ package com.gathin.tvhome
 import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.OpticalGlass
 import com.gathin.tvhome.glass.TopFade
+import com.gathin.tvhome.glass.WallpaperTone
 import com.gathin.tvhome.icons.AppCustomizationManager
+import com.gathin.tvhome.icons.TileArtworkEngine
 import com.gathin.tvhome.motion.DisplayRefreshProfile
 import com.gathin.tvhome.motion.FocusAnchor
 import com.gathin.tvhome.motion.Motion
@@ -70,6 +72,68 @@ class ColorEngineTest {
             assertEquals(c, (diffAlpha ushr 8) and 0xFF)
             assertEquals(c, diffAlpha and 0xFF)
         }
+    }
+
+    @Test fun wallpaperToneThresholdsAndHarmonicInksRespectContrast() {
+        val darkTone = WallpaperTone(0xFF38BDF8.toInt(), 0.25f, 0.30f, 0.70f, 0.65f)
+        assertFalse(darkTone.isBrightTop)
+        assertFalse(darkTone.isBrightHero)
+        assertFalse(darkTone.isMixedBrightTop)
+
+        // Busy snowy forest with dark birch tree trunks (high luma AND high dark-pixel ratio) must NOT flip to black ink.
+        val snowyForest = WallpaperTone(0xFF93C5FD.toInt(), 0.66f, 0.58f, 0.28f, 0.30f)
+        assertFalse(snowyForest.isBrightTop)
+        assertFalse(snowyForest.isBrightHero)
+        assertTrue(snowyForest.isMixedBrightTop)
+
+        // Clean sunlit golden wheatfield / clear sky (high luma AND low dark-pixel ratio) flips to deep editorial ink.
+        val cleanBrightTone = WallpaperTone(0xFFF59E0B.toInt(), 0.78f, 0.68f, 0.04f, 0.08f, 0.72f, 0.06f)
+        assertTrue(cleanBrightTone.isBrightTop)
+        assertTrue(cleanBrightTone.isBrightHero)
+        assertTrue(cleanBrightTone.isBrightBottom)
+        assertFalse(cleanBrightTone.isMixedBrightTop)
+
+        // Split landscape (dark starry sky on top, bright snowfield on bottom) adapts top and bottom independently.
+        val splitSkySnow = WallpaperTone(0xFF60A5FA.toInt(), 0.18f, 0.24f, 0.80f, 0.65f, 0.76f, 0.05f)
+        assertFalse(splitSkySnow.isBrightTop)
+        assertFalse(splitSkySnow.isBrightHero)
+        assertTrue(splitSkySnow.isBrightBottom)
+
+        // Wallpaper dim filter reduces effective on-screen luminance so dimmed bright wallpapers stay porcelain-white.
+        val dimmedLuma = WallpaperTone.effectiveLuminance(0.75f, dimPercent = 40)
+        assertEquals(0.45f, dimmedLuma, 0.001f)
+        assertFalse(WallpaperTone(0xFFF59E0B.toInt(), dimmedLuma, dimmedLuma, 0.02f, 0.02f).isBrightTop)
+
+        // Deep harmonic ink must stay deeply dark (< 0.16 luminance) while carrying warm vs cool hue tint.
+        val warmInk = ColorEngine.deepHarmonicInk(0xFFF59E0B.toInt())
+        val coolInk = ColorEngine.deepHarmonicInk(0xFF38BDF8.toInt())
+        assertEquals(0xFF, (warmInk ushr 24) and 0xFF)
+        assertTrue(((warmInk ushr 16) and 0xFF) > (warmInk and 0xFF))
+        assertTrue((coolInk and 0xFF) > ((coolInk ushr 16) and 0xFF))
+        assertTrue(((warmInk ushr 16) and 0xFF) <= 40 && ((coolInk and 0xFF) <= 40))
+
+        // Luminous harmonic tint must stay bright (> 200 avg) while clearly shifting toward the accent hue.
+        val skyTint = ColorEngine.luminousHarmonicTint(0xFF38BDF8.toInt(), 0.34f)
+        assertTrue((skyTint and 0xFF) > ((skyTint ushr 16) and 0xFF))
+        assertTrue(((skyTint ushr 16) and 0xFF) >= 180)
+        assertEquals(0x80123456.toInt(), ColorEngine.withAlpha(0xFF123456.toInt(), 0x80))
+    }
+
+    @Test fun tileArtworkSculpturalAndMinimalPuckGeometryAreConsistent() {
+        assertTrue(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_LIQUID_GLASS))
+        assertTrue(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_BRAND_PLATE))
+        assertTrue(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_MINIMAL_ICON))
+        assertFalse(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_BANNER_16_9))
+
+        val glassStd = TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_STANDARD, TileArtworkEngine.STYLE_LIQUID_GLASS)
+        val studioStd = TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_STANDARD, TileArtworkEngine.STYLE_BRAND_PLATE)
+        val puckBox = TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_STANDARD, TileArtworkEngine.STYLE_MINIMAL_ICON)
+        val puckBody = TileArtworkEngine.minimalPuckBodyPx(100, TileArtworkEngine.ICON_SCALE_STANDARD)
+        assertTrue("Studio poster emblem should be bolder than medallion emblem", studioStd > glassStd)
+        assertTrue("Minimal puck bitmap should exceed visible body to carry diffused shadow", puckBox > puckBody)
+        assertTrue(TileArtworkEngine.minimalPuckRadiusPx(puckBody) > 10f)
+        assertTrue(TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_BOLD, TileArtworkEngine.STYLE_LIQUID_GLASS) > glassStd)
+        assertTrue(TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_COMPACT, TileArtworkEngine.STYLE_LIQUID_GLASS) < glassStd)
     }
 }
 

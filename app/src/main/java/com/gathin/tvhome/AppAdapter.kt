@@ -131,6 +131,12 @@ open class AppAdapter internal constructor(
     private var cardCornerRadius = Config.cardCornerRadiusDp(cfg.cardCornerRadius)
     private val cardSpacing = cfg.cardSpacing
     private val cardFocusScale = cfg.cardFocusScale
+    private val dockBand = cfg.dockBand
+    private val dockBandAll = cfg.dockBandAll
+    private var dockOpacity = cfg.dockOpacity
+    private var gridBottomBright = false
+    private var gridLightLabelColor = 0xF2FFFFFF.toInt()
+    private var gridDarkLabelColor = 0xEE141820.toInt()
     private val rtlAppGrid = ctx.resources.getBoolean(R.bool.rtl_app_grid)
 
     private var savedRanks: Map<String, Int> = emptyMap()
@@ -232,6 +238,46 @@ open class AppAdapter internal constructor(
 
     fun setGlobalIconStyle(style: Int) {
         globalIconStyle = style
+    }
+
+    fun setDockOpacity(opacity: Int) {
+        val clamped = opacity.coerceIn(0, 100)
+        if (dockOpacity == clamped) return
+        dockOpacity = clamped
+        syncVisibleLabelTones()
+    }
+
+    internal fun applyWallpaperTone(tone: com.gathin.tvhome.glass.WallpaperTone) {
+        val bright = tone.isBrightBottom
+        val darkInk = ColorEngine.withAlpha(ColorEngine.deepHarmonicInk(tone.accent), 0xEE)
+        val lightInk = if (tone.accent == 0) 0xF2FFFFFF.toInt()
+        else ColorEngine.withAlpha(ColorEngine.luminousHarmonicTint(tone.accent, 0.16f), 0xF4)
+        if (gridBottomBright == bright && gridDarkLabelColor == darkInk && gridLightLabelColor == lightInk) return
+        gridBottomBright = bright
+        gridDarkLabelColor = darkInk
+        gridLightLabelColor = lightInk
+        syncVisibleLabelTones()
+    }
+
+    private fun labelSitsOverDarkDock(pos: Int): Boolean =
+        dockBand && dockOpacity >= 38 && isDockStyled(pos) && (!singleRow || dockBandAll || pos < dockSize)
+
+    private fun applyHolderLabelTone(h: Holder, pos: Int) {
+        val d = ctx.resources.displayMetrics.density
+        val useDarkInk = gridBottomBright && !labelSitsOverDarkDock(pos)
+        val color = if (useDarkInk) gridDarkLabelColor else gridLightLabelColor
+        if (h.name.currentTextColor != color) h.name.setTextColor(color)
+        if (useDarkInk) h.name.setShadowLayer(4f * d, 0f, 1f * d, 0x80FFFFFF.toInt())
+        else h.name.setShadowLayer(4.5f * d, 0f, 1.2f * d, 0x96000000.toInt())
+    }
+
+    private fun syncVisibleLabelTones() {
+        val grid = attachedGrid ?: return
+        for (i in 0 until grid.childCount) {
+            val h = grid.getChildViewHolder(grid.getChildAt(i)) as? Holder ?: continue
+            val pos = h.bindingAdapterPosition
+            if (pos >= 0 && !isLibraryAt(pos)) applyHolderLabelTone(h, pos)
+        }
     }
 
     fun currentCardCornerRadiusDp(): Int = cardCornerRadius
@@ -370,9 +416,10 @@ open class AppAdapter internal constructor(
                 val iconMax = ArtworkBudget.iconBound(tileTargetH, cardFocusScale)
                 val custom = AppCustomizationManager.getInstance(ctx).getCustomDrawable(entry.pkg, bannerMax[0], bannerMax[1])
 
+                val minimalPuck = effStyle == TileArtworkEngine.STYLE_MINIMAL_ICON && entry.kind != Entry.CARD
                 if (custom != null) {
                     if (!iconFirst) banner = custom
-                    else icon = TileArtworkEngine.shapeCuratedIcon(ctx.resources, custom, iconMax)
+                    else icon = TileArtworkEngine.shapeCuratedIcon(ctx.resources, custom, iconMax, minimalPuck, entry.fixedAccent)
                 } else if (!iconFirst) {
                     banner = bundledBanner(appBanners[entry.pkg]) ?: entry.artworkSource?.let { loadBanner(pm, it) }
                     banner = ArtworkBudget.capBitmapDrawable(ctx.resources, banner, bannerMax[0], bannerMax[1])
@@ -382,14 +429,12 @@ open class AppAdapter internal constructor(
                     val rawIcon = custom ?: entry.artworkSource?.let {
                         TileArtworkEngine.loadHighResIcon(pm, it, ctx.resources.displayMetrics.densityDpi)
                     }
-                    icon = TileArtworkEngine.shapeCuratedIcon(ctx.resources, rawIcon, iconMax)
+                    icon = TileArtworkEngine.shapeCuratedIcon(ctx.resources, rawIcon, iconMax, minimalPuck, entry.fixedAccent)
                         ?: ArtworkBudget.capBitmapDrawable(ctx.resources, rawIcon, iconMax, iconMax)
                 }
 
                 if (color == 0) {
-                    color = if (banner != null) ColorEngine.extractVividColor(banner)
-                    else ColorEngine.extractVividColor(icon).takeIf { it != ColorEngine.DEFAULT_BANNER_FALLBACK }
-                        ?: ColorEngine.extractDominantColor(icon)
+                    color = TileArtworkEngine.extractBrandAccent(icon, banner)
                 }
 
                 if (banner == null) {
@@ -517,6 +562,7 @@ open class AppAdapter internal constructor(
         setArtworkInterest(h, true); loadArtwork(e)
         h.card.visibility = View.VISIBLE; h.card.isFocusable = true; h.card.isClickable = true; h.card.isLongClickable = true
         h.name.text = e.name; h.card.contentDescription = e.name
+        applyHolderLabelTone(h, position)
         h.name.visibility = if (dockKind && restNameAlpha == 0f) View.INVISIBLE else View.VISIBLE
         val focused = h.card.isFocused
         h.tileRim.setFocusAmount(if (focused) 1f else 0f)
@@ -553,8 +599,15 @@ open class AppAdapter internal constructor(
     private fun bindArtwork(h: Holder, e: Entry) {
         val effStyle = e.effectiveStyle
         val isMinimal = effStyle == TileArtworkEngine.STYLE_MINIMAL_ICON && e.banner == null
-        h.tileRim.alpha = if (isMinimal) 96 else 255
+        val cardH = h.card.layoutParams.height.takeIf { it > 0 } ?: tileTargetH.takeIf { it > 0 }
+            ?: Math.round(DESIGN_H_DP * ctx.resources.displayMetrics.density)
+        val puckBody = if (isMinimal) TileArtworkEngine.minimalPuckBodyPx(cardH, e.iconScale) else 0
+
+        h.tileRim.alpha = 255
+        h.tileRim.setMinimalPuckBodyPx(puckBody)
         h.tileRim.setAccentTint(if (e.fixedAccent != 0) e.fixedAccent else e.ambient)
+        h.card.setTag(R.id.tile_focus_puck_px, puckBody)
+        h.card.clipToOutline = !isMinimal
 
         if (e.banner != null && effStyle == TileArtworkEngine.STYLE_BANNER_16_9) {
             @Suppress("DEPRECATION")
@@ -564,6 +617,25 @@ open class AppAdapter internal constructor(
             return
         }
 
+        h.banner.setImageDrawable(null); h.banner.visibility = View.GONE
+        h.label.visibility = View.GONE
+
+        if (isMinimal) {
+            // macOS Sequoia Floating Squircle Puck: frameless 1:1 medallion with concentric focus ring locking.
+            h.card.background = null
+            val iconPx = TileArtworkEngine.iconBoxSizePx(cardH, e.iconScale, TileArtworkEngine.STYLE_MINIMAL_ICON)
+            (h.icon.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                if (lp.width != iconPx || lp.height != iconPx || lp.bottomMargin != 0 || lp.gravity != android.view.Gravity.CENTER) {
+                    lp.width = iconPx; lp.height = iconPx; lp.bottomMargin = 0; lp.gravity = android.view.Gravity.CENTER
+                    h.icon.layoutParams = lp
+                }
+            }
+            h.icon.setImageDrawable(e.icon ?: fallbackIcon)
+            h.icon.visibility = View.VISIBLE
+            return
+        }
+
+        // Sculptural centered emblem over visionOS Frosted Crystal or Apple TV+ Studio Poster
         val surfaceStyle = if (effStyle == TileArtworkEngine.STYLE_BANNER_16_9) TileArtworkEngine.STYLE_BRAND_PLATE else effStyle
         val surface = e.backdropDrawable ?: TileArtworkEngine.buildCardSurface(
             surfaceStyle,
@@ -572,10 +644,7 @@ open class AppAdapter internal constructor(
         ).also { e.backdropDrawable = it }
         h.card.background = surface ?: h.cardBackground
 
-        h.banner.setImageDrawable(null); h.banner.visibility = View.GONE
-        val cardH = h.card.layoutParams.height.takeIf { it > 0 } ?: tileTargetH.takeIf { it > 0 }
-            ?: Math.round(DESIGN_H_DP * ctx.resources.displayMetrics.density)
-        val iconPx = TileArtworkEngine.iconBoxSizePx(cardH, e.iconScale)
+        val iconPx = TileArtworkEngine.iconBoxSizePx(cardH, e.iconScale, surfaceStyle)
         (h.icon.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             if (lp.width != iconPx || lp.height != iconPx || lp.bottomMargin != 0 || lp.gravity != android.view.Gravity.CENTER) {
                 lp.width = iconPx; lp.height = iconPx; lp.bottomMargin = 0; lp.gravity = android.view.Gravity.CENTER
@@ -584,7 +653,6 @@ open class AppAdapter internal constructor(
         }
         h.icon.setImageDrawable(e.icon ?: fallbackIcon)
         h.icon.visibility = View.VISIBLE
-        h.label.visibility = View.GONE
     }
 
     override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {

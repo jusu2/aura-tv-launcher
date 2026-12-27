@@ -111,6 +111,7 @@
     <string name="wallpaper_custom_url">Custom Online Feed</string>
     <string name="wallpaper_custom_url_hint">Enter image/video URL or JSON API</string>
     <string name="fetching_wallpaper">Fetching 4K wallpaper…</string>
+    <string name="wallpaper_switching_live">Switching wallpaper…</string>
     <string name="fetching_failed">Failed to fetch wallpaper, check network</string>
     <string name="wallpaper_rotation_label">Wallpaper Rotation Interval</string>
     <string name="interval_5_min">5 minutes</string>
@@ -120,7 +121,7 @@
     <string name="interval_24_hour">Daily</string>
     <string name="interval_on_completion">On Video End / Boot</string>
     <string name="wallpaper_source_label">Wallpaper Source</string>
-    <string name="wallpaper_carousel">All-Source Carousel (Bing 4K · Default · Aerial · Local)</string>
+    <string name="wallpaper_carousel">All-Source Carousel (Bing 4K · Aerial · Local)</string>
     <string name="wallpaper_bing_daily_full">Bing 4K Daily</string>
     <string name="wallpaper_local_folder">Local Wallpaper Library</string>
     <string name="card_corner_radius_label">Card Corner Radius</string>

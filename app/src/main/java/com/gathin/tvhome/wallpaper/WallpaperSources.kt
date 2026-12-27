@@ -13,7 +13,6 @@ import android.content.ServiceConnection
 import android.net.Uri
 import android.os.IBinder
 import android.os.Parcel
-import android.os.Process
 import android.util.Log
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.UrlSafety
@@ -93,14 +92,33 @@ internal object WallpaperRotation {
 
     fun validOrder(order: String?) = order == ORDER_SEQUENTIAL || order == ORDER_SHUFFLE
 
-    fun allAvailable(context: Context?, themeDir: File?): List<File> = ArrayList<File>().apply {
-        val seen = HashSet<String>(3)
-        fun scan(dir: File?) {
-            if (dir != null && dir.isDirectory && seen.add(dir.absolutePath)) addAll(images(dir))
+    private const val SCAN_CACHE_TTL_MS = 60_000L
+    @Volatile private var cachedDirKey: String? = null
+    @Volatile private var cachedAtMs = 0L
+    @Volatile private var cachedFiles: List<File>? = null
+
+    fun invalidateCache() { cachedFiles = null; cachedAtMs = 0L }
+
+    fun allAvailable(context: Context?, themeDir: File?): List<File> {
+        val key = "${themeDir?.absolutePath.orEmpty()}|${context?.getExternalFilesDir(null)?.absolutePath.orEmpty()}"
+        val now = android.os.SystemClock.elapsedRealtime()
+        val snap = cachedFiles
+        if (snap != null && cachedDirKey == key && (now - cachedAtMs) < SCAN_CACHE_TTL_MS) {
+            return snap
         }
-        themeDir?.let { scan(File(it, "wallpapers")) }
-        context?.getExternalFilesDir(null)?.let { scan(File(it, "wallpapers")) }
-        scan(File("/sdcard/Wallpapers"))
+        val scanned = ArrayList<File>().apply {
+            val seen = HashSet<String>(3)
+            fun scan(dir: File?) {
+                if (dir != null && dir.isDirectory && seen.add(dir.absolutePath)) addAll(images(dir))
+            }
+            themeDir?.let { scan(File(it, "wallpapers")) }
+            context?.getExternalFilesDir(null)?.let { scan(File(it, "wallpapers")) }
+            scan(File("/sdcard/Wallpapers"))
+        }
+        cachedDirKey = key
+        cachedAtMs = now
+        cachedFiles = scanned
+        return scanned
     }
 
     fun hasAnyMedia(directory: File?): Boolean {
@@ -163,11 +181,18 @@ class BingWallpaperManager(context: Context) {
     private val closed = AtomicBoolean(false)
     private val cacheReader = LatestTaskExecutor.on(AppExecutors.io())
 
-    fun getCachedWallpapers(): List<File> =
-        File(context.getExternalFilesDir(null), "bing_4k")
+    fun getCachedWallpapers(): List<File> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val snap = cachedBingFiles
+        if (snap != null && (now - cachedBingAtMs) < BING_CACHE_TTL_MS) return snap
+        val scanned = File(context.getExternalFilesDir(null), "bing_4k")
             .takeIf { it.isDirectory }
             ?.listFiles { _, n -> n.endsWith(".jpg") && !n.contains(".tmp") }
             ?.sortedByDescending { it.name } ?: emptyList()
+        cachedBingFiles = scanned
+        cachedBingAtMs = now
+        return scanned
+    }
 
     fun getNextWallpaper(callback: BingCallback?) {
         if (!closed.get()) cacheReader.executeLatest { readNextWallpaper(callback) }
@@ -232,6 +257,7 @@ class BingWallpaperManager(context: Context) {
                         }
                     }
                     if (target.exists() && target.length() > 0L) {
+                        invalidateBingCache()
                         downloaded++
                         if (first == null) { first = target; deliverWaiters { it.onReady(target, title) } }
                     }
@@ -268,8 +294,13 @@ class BingWallpaperManager(context: Context) {
         private const val KEY_LAST_DATE = "last_poll_date"
         private const val KEY_CURRENT_INDEX = "current_carousel_idx"
         private const val BING_API_BASE = "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt="
+        private const val BING_CACHE_TTL_MS = 30_000L
+        @Volatile private var cachedBingFiles: List<File>? = null
+        @Volatile private var cachedBingAtMs = 0L
         private val GLOBAL_POLLING = AtomicBoolean(false)
         private val GLOBAL_WAITING = ArrayList<PendingWaiter>()
+
+        private fun invalidateBingCache() { cachedBingFiles = null; cachedBingAtMs = 0L }
 
         private fun deliverWaiters(action: (BingCallback) -> Unit) {
             val waiters = synchronized(GLOBAL_WAITING) { GLOBAL_WAITING.toList().also { GLOBAL_WAITING.clear() } }
@@ -301,14 +332,25 @@ class PluginWallpaperManager(context: Context) {
 
     fun fetchWallpapers(targetComponent: ComponentName?, callback: Callback?) {
         if (closed) return
-        if (targetComponent != null) { mainHandler.post { bindAndQuery(targetComponent, callback) }; return }
+        if (targetComponent != null) {
+            cachedItemsFor(targetComponent)?.let { items ->
+                notify(callback) { it.onWallpapersReceived(items) }
+                return
+            }
+            mainHandler.post { bindAndQuery(targetComponent, callback) }; return
+        }
         try {
             AppExecutors.network().execute {
                 if (closed) return@execute
                 val discovered = discoverProviders(appContext)
                 val selected = selectDefaultProvider(discovered)
                 if (selected == null) notify(callback) { it.onError(Exception("No explicit or unambiguous wallpaper plugin configured")) }
-                else mainHandler.post { bindAndQuery(selected.toComponentName(), callback) }
+                else {
+                    val comp = selected.toComponentName()
+                    val cached = cachedItemsFor(comp)
+                    if (cached != null) notify(callback) { it.onWallpapersReceived(cached) }
+                    else mainHandler.post { bindAndQuery(comp, callback) }
+                }
             }
         } catch (e: RejectedExecutionException) { notify(callback) { it.onError(e) } }
     }
@@ -333,6 +375,7 @@ class PluginWallpaperManager(context: Context) {
                         if (finished.get() || closed) return@execute
                         try {
                             val items = queryWallpapers(service)
+                            if (items.isNotEmpty()) putCachedItems(target, items)
                             mainHandler.removeCallbacks(timeout)
                             if (finished.compareAndSet(false, true)) notify(callback) { it.onWallpapersReceived(items) }
                         } catch (e: Exception) {
@@ -419,6 +462,20 @@ class PluginWallpaperManager(context: Context) {
         private const val MAX_URI_LEN = 2048
         private const val MAX_META_LEN = 256
         private const val KNOWN_AERIAL_PKG = "com.neilturner.aerialviews"
+        private const val PLUGIN_CACHE_TTL_MS = 10 * 60_000L
+
+        private data class CachedPluginList(val fetchedAtMs: Long, val items: List<WallpaperItem>)
+        private val pluginCache = java.util.concurrent.ConcurrentHashMap<String, CachedPluginList>()
+
+        private fun cachedItemsFor(component: ComponentName): List<WallpaperItem>? {
+            val entry = pluginCache[component.flattenToString()] ?: return null
+            val age = android.os.SystemClock.elapsedRealtime() - entry.fetchedAtMs
+            return if (age in 0..PLUGIN_CACHE_TTL_MS && entry.items.isNotEmpty()) entry.items else null
+        }
+
+        private fun putCachedItems(component: ComponentName, items: List<WallpaperItem>) {
+            pluginCache[component.flattenToString()] = CachedPluginList(android.os.SystemClock.elapsedRealtime(), items)
+        }
 
         /** Avoids blindly binding an arbitrary third-party plugin when multiple unchosen providers exist. */
         fun selectDefaultProvider(discovered: List<ProviderInfo>): ProviderInfo? = when {
@@ -498,6 +555,13 @@ object UniversalWallpaperFeedEngine {
                 val idx = Math.floorMod(state.getInt(target, 0), items.size)
                 state.edit().putInt(target, (idx + 1) % items.size).apply()
                 val sel = items[idx]
+                // Proactively prefetch the next image item in background so subsequent "Next" clicks decode from flash in <40 ms.
+                if (items.size > 1) {
+                    val nextItem = items[(idx + 1) % items.size]
+                    if (!nextItem.isVideo && nextItem.mediaUrl != sel.mediaUrl && UrlSafety.isSupportedRemoteUrl(nextItem.mediaUrl)) {
+                        prefetchImageAsync(app, nextItem.mediaUrl, "online_wallpaper")
+                    }
+                }
                 if (sel.isVideo) h.post { callback?.onStreamUrlAvailable(sel.mediaUrl, sel.title, true) }
                 else { val file = downloadMedia(app, sel.mediaUrl, "online_wallpaper"); h.post { callback?.onSuccess(file, sel.title) } }
             } catch (e: Exception) {
@@ -511,14 +575,29 @@ object UniversalWallpaperFeedEngine {
         try { AppExecutors.network().execute(task) } catch (e: RejectedExecutionException) { h.post { cb?.onError(e) } }
     }
 
+    internal fun prefetchImageAsync(app: Context, url: String, prefix: String = "plugin_wallpaper") {
+        if (!UrlSafety.isSupportedRemoteUrl(url)) return
+        runCatching {
+            AppExecutors.download().execute {
+                runCatching { downloadMedia(app.applicationContext, url, prefix) }
+            }
+        }
+    }
+
     private fun downloadMedia(app: Context, url: String, prefix: String): File {
         val ext = when {
             url.lowercase(Locale.ROOT).contains(".png") -> ".png"
             url.lowercase(Locale.ROOT).contains(".webp") -> ".webp"
             else -> ".jpg"
         }
-        return WallpaperNet.downloadImageAtomic(url, File(app.cacheDir, "wallpaper_feed"),
-            "${prefix}_${Integer.toHexString(url.hashCode())}$ext", 0, true)
+        val dir = File(app.cacheDir, "wallpaper_feed")
+        val fileName = "${prefix}_${Integer.toHexString(url.hashCode())}$ext"
+        val cached = File(dir, fileName)
+        if (cached.isFile && cached.length() > 1024L) {
+            runCatching { cached.setLastModified(System.currentTimeMillis()) }
+            return cached
+        }
+        return WallpaperNet.downloadImageAtomic(url, dir, fileName, 1024L, true)
     }
 
     private fun parseJson(text: String): List<FeedMediaItem> = ArrayList<FeedMediaItem>().apply {
@@ -582,12 +661,18 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
     private val bingManager = BingWallpaperManager(context)
     private val pluginManager = PluginWallpaperManager(context)
     private val random = Random()
-    private val localLoader = LatestTaskExecutor.on(AppExecutors.io())
+    private val localLoader = LatestTaskExecutor.on(AppExecutors.wallpaper())
     private val mainHandler = AppExecutors.main()
     private val requests = WallpaperRequests()
     private var listener: WallpaperListener? = null
     @Volatile private var closed = false
     private var lastMood: String? = null
+    @Volatile private var lastPluginUri: String? = null
+    @Volatile private var prefetchedPluginItem: PluginWallpaperManager.WallpaperItem? = null
+
+    init {
+        prewarmSourceMetadata()
+    }
 
     constructor(context: Context) : this(context, Config.cached(context) ?: Config.fastForColdStart(context))
 
@@ -677,14 +762,51 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
         })
     }
 
+    private fun prewarmSourceMetadata() {
+        val src = getCurrentSource()
+        if (src == SOURCE_PLUGIN || src == SOURCE_CAROUSEL) {
+            val comp = ComponentName.unflattenFromString(prefs.getString(KEY_PLUGIN_COMPONENT, "") ?: "")
+            pluginManager.fetchWallpapers(comp, null)
+        }
+    }
+
+    private fun pickDistinctPluginItem(
+        items: List<PluginWallpaperManager.WallpaperItem>,
+        avoidUri: String?
+    ): PluginWallpaperManager.WallpaperItem? {
+        if (items.isEmpty()) return null
+        if (items.size == 1) return items[0]
+        val candidates = items.filter { it.uri.isNotEmpty() && it.uri != avoidUri }
+        val pool = candidates.ifEmpty { items }
+        return pool[random.nextInt(pool.size)]
+    }
+
     private fun rotatePlugin(req: Int, source: String, onUnavailable: (() -> Unit)?) {
         val fallback = onUnavailable ?: { rotateBing(req, source) { listener?.onClearWallpaper() } }
         val comp = ComponentName.unflattenFromString(prefs.getString(KEY_PLUGIN_COMPONENT, "") ?: "")
         pluginManager.fetchWallpapers(comp, object : PluginWallpaperManager.Callback {
             override fun onWallpapersReceived(items: List<PluginWallpaperManager.WallpaperItem>) {
                 if (!current(req, source)) return
-                val item = items.takeIf { it.isNotEmpty() }?.get(random.nextInt(items.size)) ?: run { fallback(); return }
+                val readyPrefetch = prefetchedPluginItem?.takeIf { p ->
+                    p.uri.isNotEmpty() && p.uri != lastPluginUri && items.any { it.uri == p.uri }
+                }
+                prefetchedPluginItem = null
+                val item = readyPrefetch ?: pickDistinctPluginItem(items, lastPluginUri) ?: run { fallback(); return }
                 if (item.uri.isEmpty()) { fallback(); return }
+                lastPluginUri = item.uri
+
+                // Schedule background disk prefetch of the next remote HTTP image candidate for instant next click.
+                if (items.size > 1) {
+                    val nextCandidate = pickDistinctPluginItem(items, item.uri)
+                    if (nextCandidate != null) {
+                        val nextIsVideo = nextCandidate.type == 4 || nextCandidate.type == 1 || MediaUrl.isVideo(nextCandidate.uri)
+                        if (!nextIsVideo && (nextCandidate.uri.startsWith("https://") || nextCandidate.uri.startsWith("http://"))) {
+                            prefetchedPluginItem = nextCandidate
+                            UniversalWallpaperFeedEngine.prefetchImageAsync(context, nextCandidate.uri, "custom_wallpaper")
+                        }
+                    }
+                }
+
                 val video = item.type == 4 || item.type == 1 || MediaUrl.isVideo(item.uri)
                 when {
                     video -> {
@@ -715,7 +837,6 @@ class UniversalWallpaperEngine internal constructor(context: Context, private va
         lastMood = mood
         localLoader.executeLatest {
             if (closed) return@executeLatest
-            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
             val pinned = prefs.getString(Config.WALLPAPER_CHOICE_KEY, null)
             val files = if (pinned != null) {
                 ArrayList(WallpaperRotation.chosen(WallpaperRotation.allAvailable(context, null), config.wallpaper, pinned).orEmpty())

@@ -121,6 +121,7 @@ internal object Motion {
     const val AMBIENT_BLEND_MS = 420
     const val AMBIENT_FADE_MS = 280
     const val HERO_ART_FADE_MS = 360
+    const val WALLPAPER_CROSSFADE_MS = 240
     const val WALLPAPER_FADE_IN_MS = 320
     const val WALLPAPER_FADE_OUT_MS = 420
     const val HEADER_TINT_MS = 450

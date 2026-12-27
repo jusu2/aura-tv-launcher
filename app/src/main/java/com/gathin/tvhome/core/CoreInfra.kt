@@ -27,8 +27,10 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Process-wide bounded daemon pools with 30s idle reclamation for 2 GB Android TV hardware. */
 object AppExecutors {
     private val ioPool = boundedPool("aura-io", 2)
-    // Serialize heavy bitmap decodes on <=4-core 2 GB TV SoCs to halve peak native decode RAM.
+    // Serialize heavy tile/icon decodes on <=4-core 2 GB TV SoCs to halve peak native decode RAM.
     private val decodePool = boundedPool("aura-decode", if (Runtime.getRuntime().availableProcessors() <= 4) 1 else 2)
+    // Dedicated interactive fast-lane for user-triggered wallpaper switching (never blocked by icon queue or background cgroup).
+    private val wallpaperPool = boundedPool("aura-wallpaper", 1, Process.THREAD_PRIORITY_DEFAULT)
     private val networkPool = boundedPool("aura-net", 2)
     private val downloadPool = boundedPool("aura-dl", 1)
     private val diskWritePool = boundedPool("aura-persist", 1)
@@ -37,6 +39,7 @@ object AppExecutors {
 
     fun io(): ExecutorService = ioPool
     fun decode(): ExecutorService = decodePool
+    fun wallpaper(): ExecutorService = wallpaperPool
     fun network(): ExecutorService = networkPool
     fun download(): ExecutorService = downloadPool
     fun diskWrite(): ExecutorService = diskWritePool
@@ -45,13 +48,17 @@ object AppExecutors {
     fun main(): Handler =
         mainHandler ?: Handler(Looper.getMainLooper()).also { mainHandler = it }
 
-    private fun boundedPool(prefix: String, maxThreads: Int): ThreadPoolExecutor {
+    private fun boundedPool(
+        prefix: String,
+        maxThreads: Int,
+        threadPriority: Int = Process.THREAD_PRIORITY_BACKGROUND
+    ): ThreadPoolExecutor {
         val id = AtomicInteger(1)
         return ThreadPoolExecutor(
             maxThreads, maxThreads, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()
         ) { task ->
             Thread({
-                try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                try { Process.setThreadPriority(threadPriority) }
                 catch (_: RuntimeException) { } catch (_: UnsatisfiedLinkError) { }
                 task.run()
             }, "$prefix-${id.getAndIncrement()}").apply { isDaemon = true }
@@ -112,7 +119,7 @@ object AtomicFiles {
 
 /** Validates remote URLs, blocks HTTPS->HTTP downgrades, and prevents loopback/link-local/cross-boundary SSRF. */
 object UrlSafety {
-    const val USER_AGENT = "AuraTVLauncher/7.2.0 (AndroidTV)"
+    const val USER_AGENT = "AuraTVLauncher/7.3.0 (AndroidTV)"
     const val DEFAULT_MAX_REDIRECTS = 5
 
     fun isSupportedRemoteUrl(rawUrl: String?): Boolean {

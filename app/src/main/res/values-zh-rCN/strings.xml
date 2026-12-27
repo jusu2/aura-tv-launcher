@@ -105,6 +105,7 @@
     <string name="wallpaper_custom_url">自定义网络源</string>
     <string name="wallpaper_custom_url_hint">输入任意图片/视频直链或 JSON API</string>
     <string name="fetching_wallpaper">正在获取 4K 超清壁纸…</string>
+    <string name="wallpaper_switching_live">正在切换下一张…</string>
     <string name="fetching_failed">获取壁纸失败，请检查网络</string>
     <string name="wallpaper_rotation_label">壁纸轮换间隔</string>
     <string name="interval_5_min">5 分钟</string>
@@ -114,7 +115,7 @@
     <string name="interval_24_hour">每天 (24小时)</string>
     <string name="interval_on_completion">随视频结束或开机轮换</string>
     <string name="wallpaper_source_label">壁纸数据源</string>
-    <string name="wallpaper_carousel">全源轮播 (必应 4K · 默认 · Aerial · 本地)</string>
+    <string name="wallpaper_carousel">全源轮播 (必应 4K · Aerial · 本地)</string>
     <string name="wallpaper_bing_daily_full">微软必应 4K 每日焦点</string>
     <string name="wallpaper_local_folder">本地壁纸媒体库</string>
     <string name="card_corner_radius_label">应用卡片圆角</string>

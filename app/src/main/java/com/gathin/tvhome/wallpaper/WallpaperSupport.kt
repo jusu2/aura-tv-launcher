@@ -258,10 +258,9 @@ object WallpaperSize {
         }
 }
 
-/** Cyclic scheduler for the 4-source wallpaper carousel. */
+/** Cyclic scheduler for the active visual wallpaper carousel (never lands on blank SOURCE_NONE). */
 object WallpaperCarousel {
     private val SOURCES = arrayOf(
-        UniversalWallpaperEngine.SOURCE_NONE,
         UniversalWallpaperEngine.SOURCE_BING_4K,
         UniversalWallpaperEngine.SOURCE_PLUGIN,
         UniversalWallpaperEngine.SOURCE_LOCAL

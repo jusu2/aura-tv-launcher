@@ -54,6 +54,16 @@ open class DockDecoration constructor(
     private var currentPage = 0
     private var totalPages = 1
     internal var pagePos = 0f
+    private var dotIdleColor = 0x4DFFFFFF
+    private var dotActiveColor = 0xEBFFFFFF.toInt()
+
+    fun setDarkPageDots(dark: Boolean, inkArgb: Int) {
+        val nextIdle = if (dark) ColorEngine.withAlpha(inkArgb, 0x48) else 0x4DFFFFFF
+        val nextActive = if (dark) ColorEngine.withAlpha(inkArgb, 0xDC) else 0xEBFFFFFF.toInt()
+        if (dotIdleColor != nextIdle || dotActiveColor != nextActive) {
+            dotIdleColor = nextIdle; dotActiveColor = nextActive; host?.invalidate()
+        }
+    }
 
     internal fun invalidateHost() { host?.invalidate() }
 
@@ -466,7 +476,7 @@ open class DockDecoration constructor(
         for (k in 0 until visible) {
             val prox = maxOf(0f, 1f - abs(pagePos - (startPage + k)))
             val w = inactiveW + (activeW - inactiveW) * prox
-            pageDotPaint.color = ColorEngine.lerpArgb(0x4DFFFFFF, 0xEBFFFFFF.toInt(), prox)
+            pageDotPaint.color = ColorEngine.lerpArgb(dotIdleColor, dotActiveColor, prox)
             dotRect.set(x, cy - dotR, x + w, cy + dotR)
             c.drawRoundRect(dotRect, dotR, dotR, pageDotPaint)
             x += w + gap

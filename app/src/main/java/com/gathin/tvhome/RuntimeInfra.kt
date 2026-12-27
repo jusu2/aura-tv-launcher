@@ -83,6 +83,7 @@ internal object SettingsLiveBridge {
     fun interface Listener {
         fun onLiveSettingsChanged()
         fun onOverlayStateChanged(open: Boolean) = Unit
+        fun onRotateWallpaperRequested() = Unit
     }
 
     private var activeListener = WeakReference<Listener>(null)
@@ -120,5 +121,12 @@ internal object SettingsLiveBridge {
     fun notifyChanged() {
         val listener = synchronized(this) { activeListener.get() }
         listener?.onLiveSettingsChanged()
+    }
+
+    /** Zero-latency in-process wallpaper advance (bypasses Android Broadcast queue delay). */
+    fun requestRotateWallpaper(): Boolean {
+        val listener = synchronized(this) { activeListener.get() } ?: return false
+        listener.onRotateWallpaperRequested()
+        return true
     }
 }

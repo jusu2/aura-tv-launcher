@@ -6,7 +6,6 @@ import com.gathin.tvhome.Config
 import com.gathin.tvhome.HomeKeyService
 import com.gathin.tvhome.R
 import com.gathin.tvhome.SystemSettings
-import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.glass.GlassOverlays
@@ -453,7 +452,10 @@ internal class TileMenuController(
         val mgr = AppCustomizationManager.getInstance(activity)
 
         var previewRawBanner: Drawable? = null
+        var previewRawIcon: Drawable? = null
         var previewCuratedIcon: Drawable? = adapter.artworkAt(position)
+        var previewMinimalIcon: Drawable? = null
+        var previewMinimalAccent = 0
         var autoAccent = adapter.ambientColorAt(position)
 
         fun updateAccentSwatch(accent: Int) {
@@ -475,7 +477,19 @@ internal class TileMenuController(
             val customAccent = mgr.getCustomAccent(pkg)
             val effAccent = if (customAccent != 0) customAccent else autoAccent
             val iconScale = mgr.getIconScale(pkg)
-            previewRim.alpha = if (effStyle == TileArtworkEngine.STYLE_MINIMAL_ICON) 110 else 255
+            val previewH = (76 * density).toInt()
+            val isMinimal = effStyle == TileArtworkEngine.STYLE_MINIMAL_ICON
+            if (isMinimal && previewRawIcon != null && (previewMinimalIcon == null || previewMinimalAccent != effAccent)) {
+                previewMinimalAccent = effAccent
+                previewMinimalIcon = TileArtworkEngine.shapeCuratedIcon(
+                    activity.resources, previewRawIcon, 192, minimalPuck = true, accentHint = effAccent
+                )
+            }
+            val puckBody = if (isMinimal) {
+                TileArtworkEngine.minimalPuckBodyPx(previewH, iconScale)
+            } else 0
+            previewRim.alpha = 255
+            previewRim.setMinimalPuckBodyPx(puckBody)
             previewRim.setAccentTint(effAccent)
             updateAccentSwatch(customAccent)
             TileArtworkEngine.bindLivePreview(
@@ -488,16 +502,19 @@ internal class TileMenuController(
                 iconScalePercent = iconScale,
                 banner = previewRawBanner,
                 curatedIcon = previewCuratedIcon,
+                minimalIcon = previewMinimalIcon,
                 cornerRadiusDp = adapter.currentCardCornerRadiusDp()
             )
         }
 
-        // Load high-res banner + curated squircle icon once so live style/accent/size toggles update instantly.
+        // Load high-res banner + curated sculptural/minimal icons once so live toggles update instantly.
         AppExecutors.decode().execute {
             val pm = activity.packageManager
             val custom = mgr.getCustomDrawable(pkg, 320, 180)
             var loadedBanner: Drawable? = custom
+            var rawI: Drawable? = custom
             var loadedIcon: Drawable? = null
+            var loadedMinimal: Drawable? = null
             runCatching {
                 val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg)
                 val ri = pm.queryIntentActivities(launch, 0).firstOrNull()
@@ -514,18 +531,21 @@ internal class TileMenuController(
                             loadedBanner = ArtworkBudget.capBitmapDrawable(activity.resources, rawB, 320, 180)
                         }
                     }
-                    val rawI = custom ?: TileArtworkEngine.loadHighResIcon(pm, ri, activity.resources.displayMetrics.densityDpi)
-                    loadedIcon = TileArtworkEngine.shapeCuratedIcon(activity.resources, rawI, 128)
+                    if (rawI == null) rawI = TileArtworkEngine.loadHighResIcon(pm, ri, activity.resources.displayMetrics.densityDpi)
+                    loadedIcon = TileArtworkEngine.shapeCuratedIcon(activity.resources, rawI, 192, minimalPuck = false)
                 }
             }
-            val detectedAccent = ColorEngine.extractVividColor(loadedIcon ?: loadedBanner)
+            val detectedAccent = TileArtworkEngine.extractBrandAccent(rawI ?: loadedIcon, loadedBanner)
+            val customAcc = mgr.getCustomAccent(pkg)
+            val effAcc = if (customAcc != 0) customAcc else detectedAccent
+            loadedMinimal = TileArtworkEngine.shapeCuratedIcon(activity.resources, rawI, 192, minimalPuck = true, accentHint = effAcc)
             AppExecutors.main().post {
                 if (!dialog.isShowing) return@post
                 previewRawBanner = loadedBanner
+                previewRawIcon = rawI
                 if (loadedIcon != null) previewCuratedIcon = loadedIcon
-                if (detectedAccent != 0 && detectedAccent != ColorEngine.DEFAULT_BANNER_FALLBACK) {
-                    autoAccent = detectedAccent
-                }
+                if (loadedMinimal != null) { previewMinimalIcon = loadedMinimal; previewMinimalAccent = effAcc }
+                if (detectedAccent != 0) autoAccent = detectedAccent
                 refreshLivePreview()
             }
         }
@@ -543,6 +563,7 @@ internal class TileMenuController(
             showCustomNameDialog(pkg, currentLabel) { newName ->
                 valEditName.text = newName ?: activity.getString(R.string.reset_default)
                 appTitle.text = newName ?: currentLabel
+                refreshLivePreview()
             }
         }
         val rowStyle = view.findViewById<View>(R.id.rowStyle)

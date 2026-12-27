@@ -1,6 +1,6 @@
-# Aura TV Launcher (v7.2.0)
+# Aura TV Launcher (v7.3.0)
 
-Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, unified cross-cutting architecture, curated icon styling, live 4K image/video wallpapers, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
+Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, sculptural Apple-grade tile & icon craft, instant single-pass 4K wallpaper switching, per-region luminance-adaptive desktop typography, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
 
 ## Core Engineering Highlights
 
@@ -13,7 +13,8 @@ Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launc
 - **Linear-RGB Optical Color & Global Motion Engine (`glass/` + `motion/`)**:
   - `ColorEngine`: 5 KiB static IEC 61966-2-1 sRGB ↔ Linear-RGB LUT (0 float ops, 0 heap allocs per frame) so complementary hue glides (e.g. red ↔ cyan) stay physically luminous without midpoint greying.
   - `MotionEngine`: Hardware refresh-rate adaptive physics (`DisplayRefreshProfile`: `LOW_30HZ` / `STANDARD_60HZ` / `HIGH_120HZ` synced on launch & AFR resume), harmonic spring lock, and zero-`.withLayer()` `MotionTransitions` with zero hardcoded durations outside `motion/`.
-- **Curated Tile & Icon Engine (`com.gathin.tvhome.icons.TileArtworkEngine`)**: Apple-style squircle masking, optical bounding-box normalization, 4 live global/per-app styles (Liquid Glass, Studio Brand Plate, Original 16:9 Banner, Minimal Floating), full `0..50 dp` corner radius range, and a live-preview Edit App dialog.
+- **Sculptural Tile & Optical Emblem Engine (`com.gathin.tvhome.icons.TileArtworkEngine`)**: Automatic white-sticker stripping for both `AdaptiveIconDrawable` and legacy PNG icons (e.g. YouTube, Google Play), alpha-preserving 3-pass diffused Gaussian contact shadows, 4 physically distinct zero-FBO styles (`Liquid Glass` smoked crystal + machined frosted medallion, `Studio Brand Poster` jewel-toned cinema grading, `Original 16:9 Banner`, and `Minimal Floating` 1:1 backlit squircle pucks with concentric `FocusHighlight` morphing), full `0..50 dp` corner radius, and a live-preview Edit App dialog.
+- **Instant Wallpaper Switching & Luminance-Adaptive Typography (`wallpaper/` + `glass/ColorEngine`)**: Dedicated interactive-priority `AppExecutors.wallpaper()` fast-lane, single-pass decode with RAM downscale + 240 ms smooth dual-layer crossfade, 3-source active visual Carousel (never blank), cached local/Bing/plugin metadata + next-image prefetch, live video preview behind the Settings drawer, and per-region luminance + dark-fraction typography adaptation (deep harmonic ink on clean bright scenes, crisp white + atmospheric scrim on busy high-contrast bright scenes, and harmonic porcelain tint on twilight/dark scenes).
 - **Single-Source-of-Truth Rust Native Core (`libaura_engine.so`)**:
   - Zero EGL contexts, zero extra threads, compiled with `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, linking only `libjnigraphics.so`, `libdl.so`, `libc.so`.
   - `pixel`: True 0-alloc `thread_local!` in-place 3-pass box blur with exact 24-bit fixed-point reciprocal division (zero inner-loop `udiv`), pure-integer `Q8.8` Rec.709 `HeroArt` saturation + blur (ARM NEON auto-vectorized), and 64×64 dual-polarity `OpticalGlass` micro-grain.

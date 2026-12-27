@@ -10,6 +10,41 @@ import com.gathin.tvhome.RustCore
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+/**
+ * Per-region background tone extracted from active wallpaper for Apple-grade adaptive typography contrast:
+ * - Clean uniform bright regions (sunlit wheat, cloudless sky, open snowfield: high luma AND low dark-pixel ratio)
+ *   flip to Deep Harmonic Ink with a soft frost halo.
+ * - Busy high-contrast bright scenes (e.g. white snow with dark birch tree trunks) stay Crisp Porcelain White
+ *   over a smooth atmospheric scrim so dark contours never swallow the clock digits.
+ */
+internal data class WallpaperTone(
+    val accent: Int,
+    val topLuminance: Float,
+    val heroLuminance: Float,
+    val topDarkFraction: Float = 0f,
+    val heroDarkFraction: Float = 0f,
+    val bottomLuminance: Float = heroLuminance,
+    val bottomDarkFraction: Float = heroDarkFraction
+) {
+    val isBrightTop: Boolean get() = topLuminance >= BRIGHT_THRESHOLD && topDarkFraction <= MAX_DARK_FRACTION_FOR_INK
+    val isBrightHero: Boolean get() = heroLuminance >= BRIGHT_THRESHOLD && heroDarkFraction <= MAX_DARK_FRACTION_FOR_INK
+    val isBrightBottom: Boolean get() = bottomLuminance >= BRIGHT_THRESHOLD && bottomDarkFraction <= MAX_DARK_FRACTION_FOR_INK
+    val isMixedBrightTop: Boolean get() = !isBrightTop && topLuminance >= MIXED_BRIGHT_THRESHOLD
+
+    companion object {
+        const val BRIGHT_THRESHOLD = 0.60f
+        const val MIXED_BRIGHT_THRESHOLD = 0.44f
+        const val MAX_DARK_FRACTION_FOR_INK = 0.16f
+        val NEUTRAL_DARK = WallpaperTone(0, 0f, 0f, 1f, 1f, 0f, 1f)
+
+        /** Computes effective on-screen luminance after applying a `0..100%` black SRC_OVER wallpaper dim filter. */
+        fun effectiveLuminance(rawLuminance: Float, dimPercent: Int): Float {
+            val keep = 1f - (dimPercent.coerceIn(0, 100) / 100f)
+            return (rawLuminance.coerceIn(0f, 1f) * keep).coerceIn(0f, 1f)
+        }
+    }
+}
+
 /** Zero-churn color extraction & tone-mapping facade; heavy pixel analysis is owned exclusively by [RustCore]. */
 internal object ColorEngine {
     private const val TAG = "ColorEngine"
@@ -57,6 +92,152 @@ internal object ColorEngine {
             return DEFAULT_WALLPAPER_ACCENT
         } finally { if (recycle) sw?.recycle() }
     }
+
+    /**
+     * Analyzes wallpaper accent + effective on-screen Rec.709 luminance (accounting for [dimPercent]) across 3 bands:
+     * - Top header band (`y: 0..30%, x: 0..58%`)
+     * - Middle-left hero shelf band (`y: 34..68%, x: 0..56%`)
+     * - Bottom grid & caption band (`y: 66..96%, x: 0..100%`)
+     */
+    fun analyzeWallpaperTone(source: Bitmap?, dimPercent: Int = 0): WallpaperTone {
+        if (source == null || source.isRecycled || source.width <= 0 || source.height <= 0) {
+            return WallpaperTone.NEUTRAL_DARK
+        }
+        var sw: Bitmap? = source; var recycle = false
+        try {
+            if (source.config == Bitmap.Config.HARDWARE) {
+                sw = source.copy(Bitmap.Config.ARGB_8888, false) ?: return WallpaperTone.NEUTRAL_DARK
+                recycle = true
+            }
+            val bmp = sw ?: return WallpaperTone.NEUTRAL_DARK
+            val accent = RustCore.extractWallpaperAccent(bmp) ?: DEFAULT_WALLPAPER_ACCENT
+            val w = bmp.width; val h = bmp.height
+            val stepX = maxOf(1, w / 24)
+            val stepY = maxOf(1, h / 18)
+            val topEnd = maxOf(1, (h * 0.30f).roundToInt())
+            val topClockRight = maxOf(1, (w * 0.58f).roundToInt().coerceAtMost(w))
+            val heroStart = (h * 0.34f).roundToInt().coerceIn(0, h - 1)
+            val heroEnd = maxOf(heroStart + 1, (h * 0.68f).roundToInt().coerceAtMost(h))
+            val heroRight = maxOf(1, (w * 0.56f).roundToInt().coerceAtMost(w))
+            val bottomStart = (h * 0.66f).roundToInt().coerceIn(0, h - 1)
+            val bottomEnd = maxOf(bottomStart + 1, (h * 0.96f).roundToInt().coerceAtMost(h))
+            val keepQ8 = ((100 - dimPercent.coerceIn(0, 100)) * 256) / 100
+
+            val topStats = sampleRegionTone(bmp, 0, 0, topClockRight, topEnd, stepX, stepY, keepQ8)
+            val heroStats = sampleRegionTone(bmp, 0, heroStart, heroRight, heroEnd, stepX, stepY, keepQ8)
+            val botStats = sampleRegionTone(bmp, 0, bottomStart, w, bottomEnd, stepX, stepY, keepQ8)
+            return WallpaperTone(
+                accent = accent,
+                topLuminance = topStats[0],
+                heroLuminance = heroStats[0],
+                topDarkFraction = topStats[1],
+                heroDarkFraction = heroStats[1],
+                bottomLuminance = botStats[0],
+                bottomDarkFraction = botStats[1]
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "analyzeWallpaperTone error: ${t.message}", t)
+            return WallpaperTone.NEUTRAL_DARK
+        } finally {
+            if (recycle) sw?.recycle()
+        }
+    }
+
+    /** Returns `[effectiveMeanLuminance, effectiveDarkPixelFraction]` for the given region in one pass. */
+    private fun sampleRegionTone(
+        bmp: Bitmap,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        stepX: Int,
+        stepY: Int,
+        keepQ8: Int
+    ): FloatArray {
+        var sum = 0L; var count = 0; var darkCount = 0
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val p = bmp.getPixel(x, y)
+                val r = (p ushr 16) and 0xFF
+                val g = (p ushr 8) and 0xFF
+                val b = p and 0xFF
+                val rawLuma = (54 * r + 183 * g + 19 * b) shr 8
+                val effLuma = (rawLuma * keepQ8) shr 8
+                sum += effLuma
+                if (effLuma < 96) darkCount++
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return if (count > 0) {
+            floatArrayOf((sum.toFloat() / (count * 255f)).coerceIn(0f, 1f), darkCount.toFloat() / count)
+        } else floatArrayOf(0f, 1f)
+    }
+
+    /** Derives a rich WCAG-AAA deep editorial ink harmonized with the wallpaper's hue for bright scenes. */
+    fun deepHarmonicInk(accent: Int): Int {
+        if (accent == 0) return 0xFF141820.toInt()
+        val hsv = scratch.get()!!.hsv
+        rgbToHsv(accent, hsv)
+        hsv[1] = (hsv[1] * 0.42f).coerceIn(0.14f, 0.36f)
+        hsv[2] = 0.13f
+        return hsvToRgb(hsv[0], hsv[1], hsv[2])
+    }
+
+    /** Produces a luminous porcelain tint harmonized with the wallpaper's accent for dark scenes. */
+    fun luminousHarmonicTint(accent: Int, strength: Float): Int {
+        if (accent == 0) return 0xFFFFFFFF.toInt()
+        val hsv = scratch.get()!!.hsv
+        rgbToHsv(accent, hsv)
+        hsv[1] = hsv[1].coerceIn(0.45f, 0.85f)
+        hsv[2] = maxOf(0.92f, hsv[2])
+        val vivid = hsvToRgb(hsv[0], hsv[1], hsv[2])
+        return mixRgb(0xFFFFFFFF.toInt(), vivid, strength.coerceIn(0f, 1f))
+    }
+
+    private fun rgbToHsv(argb: Int, out: FloatArray) {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val maxC = maxOf(r, maxOf(g, b))
+        val minC = minOf(r, minOf(g, b))
+        val delta = maxC - minC
+        val h = when {
+            delta <= 1e-6f -> 0f
+            maxC == r -> 60f * (((g - b) / delta) % 6f)
+            maxC == g -> 60f * (((b - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }
+        out[0] = if (h < 0f) h + 360f else h
+        out[1] = if (maxC <= 1e-6f) 0f else delta / maxC
+        out[2] = maxC
+    }
+
+    private fun hsvToRgb(h: Float, s: Float, v: Float): Int {
+        val hue = ((h % 360f) + 360f) % 360f
+        val c = v * s
+        val x = c * (1f - kotlin.math.abs((hue / 60f) % 2f - 1f))
+        val m = v - c
+        val rf: Float; val gf: Float; val bf: Float
+        when {
+            hue < 60f -> { rf = c; gf = x; bf = 0f }
+            hue < 120f -> { rf = x; gf = c; bf = 0f }
+            hue < 180f -> { rf = 0f; gf = c; bf = x }
+            hue < 240f -> { rf = 0f; gf = x; bf = c }
+            hue < 300f -> { rf = x; gf = 0f; bf = c }
+            else -> { rf = c; gf = 0f; bf = x }
+        }
+        val r = ((rf + m) * 255f).roundToInt().coerceIn(0, 255)
+        val g = ((gf + m) * 255f).roundToInt().coerceIn(0, 255)
+        val b = ((bf + m) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    fun withAlpha(argb: Int, alpha: Int): Int =
+        ((alpha.coerceIn(0, 255)) shl 24) or (argb and 0x00FFFFFF)
 
     fun extractDominantColor(live: Drawable?): Int {
         if (live == null) return DEFAULT_ICON_FALLBACK

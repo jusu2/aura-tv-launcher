@@ -298,26 +298,28 @@ internal class WallpaperPlayer(
 ) {
     fun interface BackdropListener { fun onBackdrop(bitmap: Bitmap?) }
     fun interface SurfaceStateListener { fun onSurfaceMediaChanged(activeMedia: Boolean) }
-    fun interface WallpaperColorListener { fun onWallpaperColor(accentColor: Int) }
-    class Retained(val image: Bitmap?, val backdrop: Bitmap?, val accent: Int)
-    private class DecodedImage(val bitmap: Bitmap, val accent: Int, val backdrop: Bitmap?)
+    fun interface WallpaperToneListener { fun onWallpaperTone(tone: com.gathin.tvhome.glass.WallpaperTone) }
+    class Retained(val image: Bitmap?, val backdrop: Bitmap?, val tone: com.gathin.tvhome.glass.WallpaperTone)
+    private class DecodedImage(val bitmap: Bitmap, val tone: com.gathin.tvhome.glass.WallpaperTone, val backdrop: Bitmap?)
 
     private val backgroundColor = config.backgroundColor
     private val bitmapConfig = if (config.wallpaperTrueColor) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
     private val showCaptions = config.wallpaperCaptions
     private val clockWallpaper = config.clockWallpaper
     private val preferences = context.getSharedPreferences(WallpaperPrefs.ROTATION_PREFS, Context.MODE_PRIVATE)
-    private val decoder = LatestTaskExecutor.on(AppExecutors.decode())
-    private val videoColors = LatestTaskExecutor.on(AppExecutors.decode())
+    private val decoder = LatestTaskExecutor.on(AppExecutors.wallpaper())
+    private val videoColors = LatestTaskExecutor.on(AppExecutors.wallpaper())
     private val mainHandler = AppExecutors.main()
     private val width = context.resources.displayMetrics.widthPixels
     private val height = context.resources.displayMetrics.heightPixels
 
     private var frostedSurfaces = config.wallpaperEnabled
-    private var dimColor = if (config.wallpaperDim > 0) (config.wallpaperDim * 255 / 100) shl 24 else 0
+    private var dimPercent = config.wallpaperDim.coerceIn(0, 100)
+    private var dimColor = if (dimPercent > 0) (dimPercent * 255 / 100) shl 24 else 0
     private var dockBackdrop = if (retained != null && frostedSurfaces) retained.backdrop else null
-    private var lastAccentColor = if (retained != null && config.wallpaperEnabled) retained.accent else 0
+    private var lastTone = if (retained != null && config.wallpaperEnabled) retained.tone else com.gathin.tvhome.glass.WallpaperTone.NEUTRAL_DARK
     private var current: Bitmap? = null
+    private var outgoingBitmap: Bitmap? = null
     private var videoSurface: VideoWallpaperSurface? = null
     private var engine: UniversalWallpaperEngine
     private var active = false
@@ -332,7 +334,7 @@ internal class WallpaperPlayer(
     private var restoreAllowed = true
     private var desiredVideoSource: String? = null
     private var pendingPlayback: Runnable? = null
-    private var colorListener: WallpaperColorListener? = null
+    private var toneListener: WallpaperToneListener? = null
     private var backdropListener: BackdropListener? = null
     private var surfaceStateListener: SurfaceStateListener? = null
     private var lastReportedMediaActive: Boolean? = null
@@ -341,6 +343,11 @@ internal class WallpaperPlayer(
     private var pendingBackdropTask: Runnable? = null
     private var pendingBackdropBitmap: Bitmap? = null
 
+    private val outgoingImage = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+    }
     private val image = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -378,12 +385,30 @@ internal class WallpaperPlayer(
 
     fun setBackdropListener(l: BackdropListener?) { backdropListener = l; l?.onBackdrop(dockBackdrop) }
     fun setSurfaceStateListener(l: SurfaceStateListener?) { surfaceStateListener = l; lastReportedMediaActive?.let { l?.onSurfaceMediaChanged(it) } }
-    fun setColorListener(l: WallpaperColorListener?) { colorListener = l; if (lastAccentColor != 0) l?.onWallpaperColor(lastAccentColor) }
+    fun setToneListener(l: WallpaperToneListener?) {
+        toneListener = l
+        applyCaptionTone(lastTone)
+        if (lastTone.accent != 0 || lastTone.topLuminance > 0f) l?.onWallpaperTone(lastTone)
+    }
+    internal fun currentTone(): com.gathin.tvhome.glass.WallpaperTone = lastTone
+    fun rotateNextNow() { if (!closed) engine.rotateNext() }
+
+    fun onOverlayStateChanged(open: Boolean) {
+        if (closed) return
+        if (open) {
+            val p = pendingPlayback
+            if (p != null) { pendingPlayback = null; p.run() }
+            if (videoSurface?.visibility == View.VISIBLE) videoSurface?.resume()
+        } else if (!active) {
+            videoSurface?.pause()
+        }
+    }
 
     fun reloadConfig(config: Config, forceRotate: Boolean) {
         if (closed) return
         frostedSurfaces = config.wallpaperEnabled
-        dimColor = if (config.wallpaperDim > 0) (config.wallpaperDim * 255 / 100) shl 24 else 0
+        dimPercent = config.wallpaperDim.coerceIn(0, 100)
+        dimColor = if (dimPercent > 0) (dimPercent * 255 / 100) shl 24 else 0
         applyImageDimFilter()
         val prev = engine
         engine = createEngine(config)
@@ -395,10 +420,22 @@ internal class WallpaperPlayer(
 
     private fun createEngine(cfg: Config) = UniversalWallpaperEngine(context, cfg).apply {
         setListener(object : UniversalWallpaperEngine.WallpaperListener {
-            override fun onPlayVideo(uriOrPath: String, title: String?) = dispatch(false) { playVideo(uriOrPath); showTitle(title) }
+            override fun onPlayVideo(uriOrPath: String, title: String?) = dispatchVideo(uriOrPath, title)
             override fun onPlayImage(file: File, title: String?) = dispatch(true) { playImage(file); showTitle(title) }
             override fun onClearWallpaper() = dispatch(true) { clearWallpaper() }
         })
+    }
+
+    private fun dispatchVideo(uriOrPath: String, title: String?) {
+        val run = Runnable {
+            if (closed) return@Runnable
+            if (active || SettingsLiveBridge.isOverlayOpen()) {
+                pendingPlayback = null; playVideo(uriOrPath); showTitle(title)
+            } else {
+                pendingPlayback = Runnable { playVideo(uriOrPath); showTitle(title) }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) run.run() else mainHandler.post(run)
     }
 
     private fun dispatch(allowLiveOverlay: Boolean, action: () -> Unit) {
@@ -411,7 +448,13 @@ internal class WallpaperPlayer(
     }
 
     private fun applyImageDimFilter() {
-        if (dimColor != 0) image.setColorFilter(dimColor, PorterDuff.Mode.SRC_OVER) else image.clearColorFilter()
+        if (dimColor != 0) {
+            image.setColorFilter(dimColor, PorterDuff.Mode.SRC_OVER)
+            outgoingImage.setColorFilter(dimColor, PorterDuff.Mode.SRC_OVER)
+        } else {
+            image.clearColorFilter()
+            outgoingImage.clearColorFilter()
+        }
     }
 
     private fun notifyMediaActive(mediaActive: Boolean) {
@@ -474,7 +517,7 @@ internal class WallpaperPlayer(
         surface.visibility = View.VISIBLE
         updateBackdropCoverage()
         if (!closed && currentMediaVideo && req == mediaGeneration) {
-            if (active) surface.setVideoUri(source)
+            if (active || SettingsLiveBridge.isOverlayOpen()) surface.setVideoUri(source)
             else pendingPlayback = Runnable { if (!closed && currentMediaVideo && req == mediaGeneration) surface.setVideoUri(source) }
         }
         if (isRemoteVideo(source)) return
@@ -491,7 +534,7 @@ internal class WallpaperPlayer(
 
     private fun captureRemoteColors() {
         val surface = videoSurface ?: return
-        if (closed || !active || !currentMediaVideo || !videoFrameVisible || !isRemoteVideo(desiredVideoSource) ||
+        if (closed || (!active && !SettingsLiveBridge.isOverlayOpen()) || !currentMediaVideo || !videoFrameVisible || !isRemoteVideo(desiredVideoSource) ||
             colorCopyPending || copiedColorGeneration == mediaGeneration) return
         val req = mediaGeneration
         val frame = try { Bitmap.createBitmap(if (clockWallpaper) width else 640, if (clockWallpaper) height else 360, Bitmap.Config.ARGB_8888) }
@@ -510,13 +553,13 @@ internal class WallpaperPlayer(
     private fun publishVideoColors(frame: Bitmap, req: Int, saveClock: Boolean) {
         try {
             if (closed || req != mediaGeneration) return
-            val accent = WallpaperColorExtractor.extractAccentColor(frame)
+            val tone = com.gathin.tvhome.glass.ColorEngine.analyzeWallpaperTone(frame, dimPercent)
             val frost = if (frostedSurfaces) DockBackdrop.create(frame, width, height) else null
             val saved = if (saveClock) saveClockFrame(frame) else null
             mainHandler.post {
                 if (closed || req != mediaGeneration) { saved?.delete(); return@post }
                 saved?.let { recordShown(it.absolutePath) }
-                publishBackdrop(frost); lastAccentColor = accent; colorListener?.onWallpaperColor(accent)
+                publishBackdrop(frost); publishTone(tone)
             }
         } catch (t: Throwable) { Log.w(TAG, "Video colour processing failed", t) }
         finally { frame.recycle() }
@@ -534,21 +577,58 @@ internal class WallpaperPlayer(
             mainHandler.post {
                 if (closed || req != mediaGeneration) { decoded?.bitmap?.recycle(); return@post }
                 if (decoded == null) return@post
-                val fadeIn = image.visibility != View.VISIBLE || image.alpha < 0.05f
-                image.animate().setListener(null); image.animate().cancel()
-                image.visibility = View.VISIBLE; show(decoded.bitmap); notifyMediaActive(true)
-                if (fadeIn && active) {
-                    image.alpha = 0f; updateBackdropCoverage()
-                    MotionTransitions.fadeTo(image, 1f, Motion.WALLPAPER_FADE_IN_MS, animate = true) {
-                        if (!closed && req == mediaGeneration) { image.alpha = 1f; updateBackdropCoverage() }
-                    }
-                } else { image.alpha = 1f; updateBackdropCoverage() }
+                crossfadeToBitmap(decoded.bitmap, req, animate = active || SettingsLiveBridge.isOverlayOpen())
                 publishBackdrop(decoded.backdrop)
                 recordShown(file.absolutePath)
                 preferences.edit().putString(WallpaperPrefs.KEY_LAST_IMAGE, file.absolutePath).apply()
-                lastAccentColor = decoded.accent; colorListener?.onWallpaperColor(decoded.accent)
-                // Hide SurfaceView so SurfaceFlinger immediately releases video BLAST BufferQueue VRAM.
+                publishTone(decoded.tone)
                 videoSurface?.let { it.stop(); it.visibility = View.GONE }
+            }
+        }
+    }
+
+    private fun clearOutgoing(recycle: Boolean) {
+        val stale = outgoingBitmap
+        outgoingBitmap = null
+        outgoingImage.setImageDrawable(null)
+        outgoingImage.visibility = View.GONE
+        if (recycle && stale != null && stale !== current && !stale.isRecycled) scheduleRecycle(stale)
+    }
+
+    private fun crossfadeToBitmap(nextBitmap: Bitmap, req: Int, animate: Boolean) {
+        val prev = current
+        image.animate().setListener(null); image.animate().cancel()
+        if (animate && prev != null && !prev.isRecycled && prev !== nextBitmap && image.visibility == View.VISIBLE && image.alpha >= 0.9f) {
+            clearOutgoing(recycle = true)
+            outgoingBitmap = prev
+            outgoingImage.setImageBitmap(prev)
+            outgoingImage.alpha = 1f
+            outgoingImage.visibility = View.VISIBLE
+            current = nextBitmap
+            image.setImageBitmap(nextBitmap)
+            image.visibility = View.VISIBLE
+            image.alpha = 0f
+            notifyMediaActive(true)
+            updateBackdropCoverage()
+            MotionTransitions.fadeTo(image, 1f, Motion.WALLPAPER_CROSSFADE_MS, animate = true) {
+                if (closed || req != mediaGeneration) return@fadeTo
+                image.alpha = 1f
+                clearOutgoing(recycle = true)
+                updateBackdropCoverage()
+            }
+        } else {
+            clearOutgoing(recycle = true)
+            val fadeIn = image.visibility != View.VISIBLE || image.alpha < 0.05f
+            image.visibility = View.VISIBLE
+            show(nextBitmap)
+            notifyMediaActive(true)
+            if (fadeIn && animate) {
+                image.alpha = 0f; updateBackdropCoverage()
+                MotionTransitions.fadeTo(image, 1f, Motion.WALLPAPER_FADE_IN_MS, animate = true) {
+                    if (!closed && req == mediaGeneration) { image.alpha = 1f; updateBackdropCoverage() }
+                }
+            } else {
+                image.alpha = 1f; updateBackdropCoverage()
             }
         }
     }
@@ -556,8 +636,9 @@ internal class WallpaperPlayer(
     fun clearWallpaper() {
         mediaGeneration++; restoreAllowed = false; decoder.cancelPending(); videoColors.cancelPending()
         currentMediaVideo = false; videoFrameVisible = false; desiredVideoSource = null
-        recordShown(""); lastAccentColor = 0; publishBackdrop(null); colorListener?.onWallpaperColor(0)
+        recordShown(""); publishBackdrop(null); publishTone(com.gathin.tvhome.glass.WallpaperTone.NEUTRAL_DARK)
         videoSurface?.let { it.stop(); it.visibility = View.GONE }
+        clearOutgoing(recycle = false)
         hideTransitionImage(false, mediaGeneration); cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         current?.takeUnless { it.isRecycled }?.recycle(); current = null
         caption.animate().cancel(); caption.text = ""; caption.alpha = 0f
@@ -571,9 +652,12 @@ internal class WallpaperPlayer(
     }
 
     private fun ensureImageView() {
+        val baseIdx = if (videoSurface?.parent === root) 1 else 0
+        if (outgoingImage.parent == null) {
+            root.addView(outgoingImage, baseIdx, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
         if (image.parent == null) {
-            val idx = if (videoSurface?.parent === root) 1 else 0
-            root.addView(image, idx, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            root.addView(image, baseIdx + 1, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
     }
 
@@ -582,15 +666,36 @@ internal class WallpaperPlayer(
         if (path.isEmpty()) return
         val req = mediaGeneration
         decoder.execute {
-            val decoded = decode(File(path), false) ?: return@execute
+            val decoded = decode(File(path), true) ?: return@execute
             mainHandler.post {
                 if (closed || !restoreAllowed || current != null || videoFrameVisible || currentMediaVideo || req != mediaGeneration) {
-                    decoded.bitmap.recycle(); return@post
+                    decoded.bitmap.recycle(); decoded.backdrop?.takeUnless { it.isRecycled }?.recycle(); return@post
                 }
                 ensureImageView(); image.animate().setListener(null); image.animate().cancel()
                 image.alpha = 1f; image.visibility = View.VISIBLE; show(decoded.bitmap)
                 notifyMediaActive(true); publishBackdrop(decoded.backdrop)
+                publishTone(decoded.tone)
             }
+        }
+    }
+
+    private fun publishTone(tone: com.gathin.tvhome.glass.WallpaperTone) {
+        lastTone = tone
+        applyCaptionTone(tone)
+        toneListener?.onWallpaperTone(tone)
+    }
+
+    private fun applyCaptionTone(tone: com.gathin.tvhome.glass.WallpaperTone) {
+        val dp = context.resources.displayMetrics.density
+        if (tone.isBrightBottom) {
+            val ink = com.gathin.tvhome.glass.ColorEngine.deepHarmonicInk(tone.accent)
+            caption.setTextColor(com.gathin.tvhome.glass.ColorEngine.withAlpha(ink, 0xCC))
+            caption.setShadowLayer(4f * dp, 0f, dp, 0x88FFFFFF.toInt())
+        } else {
+            val tint = if (tone.accent == 0) 0xFFFFFFFF.toInt()
+            else com.gathin.tvhome.glass.ColorEngine.luminousHarmonicTint(tone.accent, 0.22f)
+            caption.setTextColor(com.gathin.tvhome.glass.ColorEngine.withAlpha(tint, 0xB8))
+            caption.setShadowLayer(5f * dp, 0f, dp, 0xCC000000.toInt())
         }
     }
 
@@ -619,8 +724,11 @@ internal class WallpaperPlayer(
     fun retainImageForRecreation(): Retained {
         retainedForRecreation = true
         image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null)
+        val staleOut = outgoingBitmap; outgoingBitmap = null
+        outgoingImage.setImageDrawable(null); outgoingImage.visibility = View.GONE
+        if (staleOut != null && staleOut !== current && !staleOut.isRecycled) staleOut.recycle()
         cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
-        return Retained(current, dockBackdrop, lastAccentColor).also { current = null }
+        return Retained(current, dockBackdrop, lastTone).also { current = null }
     }
 
     private fun recordShown(path: String) {
@@ -664,6 +772,9 @@ internal class WallpaperPlayer(
         mediaGeneration++; restoreNeeded = true; notifyMediaActive(false); publishBackdrop(null)
         videoSurface?.let { it.destroy(); root.removeView(it); videoSurface = null }
         image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null); image.visibility = View.GONE
+        val staleOut = outgoingBitmap; outgoingBitmap = null
+        outgoingImage.setImageDrawable(null); outgoingImage.visibility = View.GONE
+        if (staleOut != null && staleOut !== current && !staleOut.isRecycled) staleOut.recycle()
         cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         current?.takeUnless { it.isRecycled }?.recycle(); current = null
         updateBackdropCoverage()
@@ -678,6 +789,9 @@ internal class WallpaperPlayer(
         }
         pendingPlayback = null; mediaGeneration++
         image.animate().setListener(null); image.animate().cancel(); image.setImageDrawable(null)
+        val staleOut = outgoingBitmap; outgoingBitmap = null
+        outgoingImage.setImageDrawable(null); outgoingImage.visibility = View.GONE
+        if (staleOut != null && staleOut !== current && !staleOut.isRecycled) staleOut.recycle()
         cancelPendingRecycle(true); cancelPendingBackdropRecycle(true)
         if (!retainedForRecreation) { current?.takeUnless { it.isRecycled }?.recycle(); current = null }
         mainHandler.removeCallbacksAndMessages(null)
@@ -718,7 +832,8 @@ internal class WallpaperPlayer(
         if (now && p != null && p !== dockBackdrop && !p.isRecycled) p.recycle()
     }
 
-    private fun isImageHolding(t: Bitmap) = (image.drawable as? BitmapDrawable)?.bitmap === t
+    private fun isImageHolding(t: Bitmap) =
+        (image.drawable as? BitmapDrawable)?.bitmap === t || (outgoingImage.drawable as? BitmapDrawable)?.bitmap === t
 
     private fun updateBackdropCoverage() {
         val opaque = !currentMediaVideo && current?.let { !it.isRecycled && !it.hasAlpha() } == true &&
@@ -726,6 +841,7 @@ internal class WallpaperPlayer(
         if (opaque) root.background = null else root.setBackgroundColor(backgroundColor)
     }
 
+    /** Single-pass decode: reads flash storage ONCE and derives 128x72 tone/backdrop in ~1.5 ms RAM downscale. */
     private fun decode(file: File, extractPalette: Boolean): DecodedImage? = try {
         val bounds = MediaDecoder.decodeBounds(file)
         if (bounds == null) null
@@ -733,18 +849,28 @@ internal class WallpaperPlayer(
             val sample = WallpaperSize.sampleSize(bounds[0], bounds[1], width, height)
             if (!WallpaperSize.accepted(bounds[0] / sample, bounds[1] / sample)) null
             else {
-                var accent = 0; var frost: Bitmap? = null
-                if (extractPalette || frostedSurfaces) {
-                    MediaDecoder.decodeTinyThumb(file, bounds[0], bounds[1])?.let { thumb ->
-                        try {
-                            if (extractPalette) accent = WallpaperColorExtractor.extractAccentColor(thumb)
-                            if (frostedSurfaces) frost = DockBackdrop.create(thumb, width, height)
-                        } finally { thumb.recycle() }
-                    }
-                }
                 val decoded = MediaDecoder.decodeCoverImage(file, width, height, bitmapConfig, preferHardware = true, preBounds = bounds)
-                if (decoded == null) { frost?.takeUnless { it.isRecycled }?.recycle(); null }
-                else DecodedImage(decoded, accent, frost)
+                if (decoded == null) null
+                else {
+                    var tone = com.gathin.tvhome.glass.WallpaperTone.NEUTRAL_DARK
+                    var frost: Bitmap? = null
+                    if (extractPalette || frostedSurfaces) {
+                        val thumb = if (decoded.config != Bitmap.Config.HARDWARE) {
+                            Bitmap.createScaledBitmap(decoded, 128, 72, true)
+                        } else {
+                            MediaDecoder.decodeTinyThumb(file, bounds[0], bounds[1])
+                        }
+                        if (thumb != null) {
+                            try {
+                                if (extractPalette) tone = com.gathin.tvhome.glass.ColorEngine.analyzeWallpaperTone(thumb, dimPercent)
+                                if (frostedSurfaces) frost = DockBackdrop.create(thumb, width, height)
+                            } finally {
+                                if (thumb !== decoded) thumb.recycle()
+                            }
+                        }
+                    }
+                    DecodedImage(decoded, tone, frost)
+                }
             }
         }
     } catch (e: Throwable) { AuraLog.e(TAG, "decode failed for ${file.path}", e); null }

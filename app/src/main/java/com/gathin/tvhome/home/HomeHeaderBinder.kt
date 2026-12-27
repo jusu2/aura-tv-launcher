@@ -16,9 +16,11 @@ import com.gathin.tvhome.Config
 import com.gathin.tvhome.PoetryCatalog
 import com.gathin.tvhome.R
 import com.gathin.tvhome.SculptedClock
+import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.glass.WallpaperTone
 import com.gathin.tvhome.motion.FocusMotion
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.platform.NetworkStatus
@@ -78,20 +80,26 @@ internal class HomeHeaderBinder(
         val clockDivider = activity.findViewById<View>(R.id.clockDivider)
         val dateView = activity.findViewById<TextView>(R.id.date)
         val lunarDate = activity.findViewById<TextView>(R.id.lunarDate)
+        val ampmView = activity.findViewById<TextView>(R.id.ampm)
+        stats = activity.findViewById(R.id.stats)
 
         val (gCol, pCol, lCol) = intArrayOf(greeting.currentTextColor, poetry.currentTextColor, lunarDate.currentTextColor)
+        val ampmCol = ampmView?.currentTextColor ?: 0xA8FFFFFF.toInt()
+        val statsCol = stats?.currentTextColor ?: 0x8AFFFFFF.toInt()
         if (!cfg.showGreeting) greeting.visibility = View.GONE
         if (cfg.headerWhite) {
             dateView.setTextColor(Color.WHITE); clockDivider.setBackgroundColor(Color.WHITE); poetry.setTextColor(Color.WHITE)
+            ampmView?.setTextColor(Color.WHITE)
         }
         if (cfg.lunarDate) lunarDate.visibility = View.VISIBLE
         if (cfg.dateBelowClock) moveDateBelowClock()
 
         headerTint = HeaderTintController(
             clockView, greeting, poetry, clockDivider, dateView, lunarDate,
-            cfg.headerWhite, cfg.lunarDate, gCol, pCol, lCol
+            cfg.headerWhite, cfg.lunarDate, gCol, pCol, lCol,
+            activity.findViewById(R.id.headerScrim),
+            ampmView, stats, ampmCol, statsCol
         )
-        stats = activity.findViewById(R.id.stats)
         statsMonitor = SystemStatsMonitor(activity) { line ->
             if (cfgProvider().showStats && stats != null && !line.contentEquals(stats!!.text)) stats!!.text = line
         }
@@ -177,6 +185,12 @@ internal class HomeHeaderBinder(
         listOf(btnInputs, btnWifi, btnVpn, btnSettings, btnReorder, btnLibraryTop).forEach { it.setOnKeyListener(pillKeys) }
         topBarController.addTopBarAppsAsync(cfg.topBarApps, cfg.launchActions, pillKeys)
         FocusMotion.install(activity.window.decorView)
+    }
+
+    fun applyWallpaperTone(tone: WallpaperTone, animate: Boolean) {
+        if (!::headerTint.isInitialized) return
+        headerTint.applyTone(tone, animate && (ui.isResumed || SettingsLiveBridge.isOverlayOpen()))
+        GlassSurface.updateAccent(tone.accent)
     }
 
     fun applyAppHeaderAccent(color: Int) {

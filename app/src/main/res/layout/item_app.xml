@@ -13,6 +13,7 @@
         android:layout_height="101dp"
         android:layout_gravity="center_horizontal|top"
         android:background="@drawable/tile_bg"
+        android:clipChildren="false"
         android:focusable="true"
         android:clickable="true">
 
@@ -23,12 +24,13 @@
             android:scaleType="centerCrop"
             android:contentDescription="@null" />
 
+        <!-- Sculptural centered emblem for Liquid Glass, Brand Studio Poster, and Minimal Squircle Puck -->
         <ImageView
             android:id="@+id/icon"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:layout_gravity="center"
-            android:layout_marginBottom="14dp"
+            android:scaleType="fitCenter"
             android:visibility="gone"
             android:contentDescription="@null" />
 

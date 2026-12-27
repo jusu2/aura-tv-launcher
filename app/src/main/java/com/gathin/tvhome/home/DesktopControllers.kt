@@ -44,13 +44,13 @@ import com.gathin.tvhome.SculptedClock
 import com.gathin.tvhome.SystemSettings
 import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.GlassHud
-import com.gathin.tvhome.glass.OpticalGlass
+import com.gathin.tvhome.glass.WallpaperTone
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
 import com.gathin.tvhome.platform.NetworkStatus
 import com.gathin.tvhome.wallpaper.BackdropController
 
-/** Coordinates top-bar typography, clock digits, and divider tinting with interruption-safe blending. */
+/** Coordinates top-bar typography, clock digits, divider, and header scrim with luminance-adaptive Linear-RGB blending. */
 class HeaderTintController(
     private val clockView: SculptedClock?,
     private val greeting: TextView?,
@@ -62,41 +62,78 @@ class HeaderTintController(
     private val lunar: Boolean,
     private val greetingOriginalColor: Int,
     private val poetryOriginalColor: Int,
-    private val lunarOriginalColor: Int
+    private val lunarOriginalColor: Int,
+    private val headerScrim: View? = null,
+    private val ampmView: TextView? = null,
+    private val statsView: TextView? = null,
+    private val ampmOriginalColor: Int = 0xA8FFFFFF.toInt(),
+    private val statsOriginalColor: Int = 0x8AFFFFFF.toInt()
 ) {
     private var dynamicAccentColor = 0
+    private var darkInkMode = false
     private var sG = 0; private var sP = 0; private var sDiv = 0; private var sDate = 0; private var sLunar = 0
+    private var sAmPm = 0; private var sStats = 0
     private var tG = 0; private var tP = 0; private var tDiv = 0; private var tDate = 0; private var tLunar = 0
+    private var tAmPm = ampmOriginalColor; private var tStats = statsOriginalColor
     private var animator: ValueAnimator? = null
 
-    fun restingGreetingColor(): Int = if (dynamicAccentColor != 0) dynamicAccentColor else greetingOriginalColor
+    fun restingGreetingColor(): Int = if (dynamicAccentColor != 0 || darkInkMode) tG else greetingOriginalColor
     fun isAnimating(): Boolean = animator?.isRunning == true
 
-    fun apply(accent: Int, animate: Boolean) {
-        clockView?.setWallpaperAccent(accent)
-        if (animate && accent != 0 && accent == dynamicAccentColor) return
-        animator?.cancel()
-        if (accent == 0) {
-            dynamicAccentColor = 0
-            applyColors(
-                greetingOriginalColor, poetryOriginalColor,
-                if (headerWhite) Color.WHITE else 0x33FFFFFF,
-                if (headerWhite) Color.WHITE else 0xA6FFFFFF.toInt(),
-                lunarOriginalColor, applyCalAlways = true
-            )
-            return
-        }
-        // Restrained optical luminance ladder: keep header typography serene porcelain-white
-        // with only a subtle ambient whisper instead of flat cyan/teal oversaturation.
-        tG = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0xCCFFFFFF.toInt(), accent, 0.16f)
-        tP = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0xB8FFFFFF.toInt(), accent, 0.12f)
-        tDiv = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0x42FFFFFF, accent, 0.25f)
-        tDate = if (headerWhite) Color.WHITE else OpticalGlass.blendAmbient(0xD8FFFFFF.toInt(), accent, 0.14f)
-        tLunar = OpticalGlass.blendAmbient(0x8CFFFFFF.toInt(), accent, 0.10f)
+    fun apply(accent: Int, animate: Boolean) = applyTone(WallpaperTone(accent, 0f, 0f), animate)
 
-        if (!animate || dynamicAccentColor == 0) {
-            dynamicAccentColor = accent
-            applyColors(tG, tP, tDiv, tDate, tLunar, applyCalAlways = false)
+    internal fun applyTone(tone: WallpaperTone, animate: Boolean) {
+        val accent = tone.accent
+        val useDarkInk = tone.isBrightTop
+        clockView?.setWallpaperTone(accent, useDarkInk)
+        if (animate && accent != 0 && accent == dynamicAccentColor && useDarkInk == darkInkMode) return
+        animator?.cancel()
+
+        val d = greeting?.resources?.displayMetrics?.density ?: 1f
+        if (useDarkInk) {
+            // Bright daylight / sunlit / snow wallpaper -> deep editorial harmonic ink (>10:1 contrast) + remove heavy dark top scrim.
+            val ink = ColorEngine.deepHarmonicInk(accent)
+            tG = ColorEngine.withAlpha(ink, 0xEA)
+            tP = ColorEngine.withAlpha(ink, 0xDC)
+            tDiv = ColorEngine.withAlpha(ink, 0x4C)
+            tDate = ColorEngine.withAlpha(ink, 0xEE)
+            tLunar = ColorEngine.withAlpha(ink, 0xC0)
+            tAmPm = ColorEngine.withAlpha(ink, 0xCC)
+            tStats = ColorEngine.withAlpha(ink, 0xB8)
+            updateShadows(d, brightScene = true, strongDarkShadow = false)
+            animateScrimAlpha(0.04f, animate)
+        } else if (accent == 0) {
+            dynamicAccentColor = 0; darkInkMode = false
+            tG = greetingOriginalColor; tP = poetryOriginalColor
+            tDiv = if (headerWhite) Color.WHITE else 0x38FFFFFF
+            tDate = if (headerWhite) Color.WHITE else 0xB8FFFFFF.toInt()
+            tLunar = lunarOriginalColor
+            tAmPm = if (headerWhite) Color.WHITE else ampmOriginalColor
+            tStats = statsOriginalColor
+            updateShadows(d, brightScene = false, strongDarkShadow = tone.isMixedBrightTop)
+            animateScrimAlpha(if (tone.isMixedBrightTop) 0.78f else 0.82f, animate)
+            applyColors(tG, tP, tDiv, tDate, tLunar, tAmPm, tStats, applyCalAlways = true)
+            return
+        } else {
+            // Dark / twilight / mixed-bright wallpaper -> luminous porcelain typography harmonized visibly with wallpaper palette.
+            val mixed = tone.isMixedBrightTop
+            val tintHi = ColorEngine.luminousHarmonicTint(accent, if (mixed) 0.18f else 0.30f)
+            val tintMid = ColorEngine.luminousHarmonicTint(accent, if (mixed) 0.22f else 0.38f)
+            val tintDiv = ColorEngine.luminousHarmonicTint(accent, 0.48f)
+            tG = if (headerWhite) Color.WHITE else ColorEngine.withAlpha(tintMid, 0xF2)
+            tP = if (headerWhite) Color.WHITE else ColorEngine.withAlpha(tintHi, if (mixed) 0xEB else 0xDC)
+            tDiv = if (headerWhite) Color.WHITE else ColorEngine.withAlpha(tintDiv, 0x62)
+            tDate = if (headerWhite) Color.WHITE else ColorEngine.withAlpha(tintHi, 0xF2)
+            tLunar = ColorEngine.withAlpha(tintMid, 0xBE)
+            tAmPm = if (headerWhite) Color.WHITE else ColorEngine.withAlpha(tintMid, 0xC4)
+            tStats = ColorEngine.withAlpha(tintHi, 0xA8)
+            updateShadows(d, brightScene = false, strongDarkShadow = mixed)
+            animateScrimAlpha(if (mixed) 0.88f else 0.76f, animate)
+        }
+
+        if (!animate || (dynamicAccentColor == 0 && !darkInkMode)) {
+            dynamicAccentColor = accent; darkInkMode = useDarkInk
+            applyColors(tG, tP, tDiv, tDate, tLunar, tAmPm, tStats, applyCalAlways = false)
             return
         }
         sG = greeting?.currentTextColor ?: tG
@@ -104,22 +141,53 @@ class HeaderTintController(
         sDiv = (clockDivider?.background as? ColorDrawable)?.color ?: tDiv
         sDate = dateView?.currentTextColor ?: tDate
         sLunar = lunarDate?.currentTextColor ?: tLunar
-        dynamicAccentColor = accent
+        sAmPm = ampmView?.currentTextColor ?: tAmPm
+        sStats = statsView?.currentTextColor ?: tStats
+        dynamicAccentColor = accent; darkInkMode = useDarkInk
         val anim = MotionTransitions.animateColor(animator, Motion.HEADER_TINT_MS) { f ->
             applyColors(
                 ColorEngine.lerpArgb(sG, tG, f), ColorEngine.lerpArgb(sP, tP, f),
                 ColorEngine.lerpArgb(sDiv, tDiv, f), ColorEngine.lerpArgb(sDate, tDate, f),
-                ColorEngine.lerpArgb(sLunar, tLunar, f), applyCalAlways = false
+                ColorEngine.lerpArgb(sLunar, tLunar, f), ColorEngine.lerpArgb(sAmPm, tAmPm, f),
+                ColorEngine.lerpArgb(sStats, tStats, f), applyCalAlways = false
             )
         }
         animator = anim
     }
 
-    private fun applyColors(g: Int, p: Int, div: Int, date: Int, l: Int, applyCalAlways: Boolean) {
+    private fun updateShadows(d: Float, brightScene: Boolean, strongDarkShadow: Boolean) {
+        val shadowCol = when {
+            brightScene -> 0xA8FFFFFF.toInt()
+            strongDarkShadow -> 0xB4000000.toInt()
+            else -> 0x82000000.toInt()
+        }
+        val radius = when {
+            brightScene -> 6f * d
+            strongDarkShadow -> 7f * d
+            else -> 5f * d
+        }
+        greeting?.setShadowLayer(radius, 0f, 1f * d, shadowCol)
+        poetry?.setShadowLayer(radius, 0f, 1f * d, shadowCol)
+        dateView?.setShadowLayer(radius, 0f, 1f * d, shadowCol)
+        lunarDate?.setShadowLayer(radius, 0f, 1f * d, shadowCol)
+        ampmView?.setShadowLayer(radius * 0.85f, 0f, 1f * d, shadowCol)
+        statsView?.setShadowLayer(radius * 0.80f, 0f, 1f * d, shadowCol)
+    }
+
+    private fun animateScrimAlpha(targetAlpha: Float, animate: Boolean) {
+        val scrim = headerScrim ?: return
+        scrim.animate().cancel()
+        if (!animate) scrim.alpha = targetAlpha
+        else scrim.animate().alpha(targetAlpha).setDuration(Motion.HEADER_TINT_MS.toLong()).setInterpolator(Motion.DECEL_SOFT).start()
+    }
+
+    private fun applyColors(g: Int, p: Int, div: Int, date: Int, l: Int, ampm: Int, st: Int, applyCalAlways: Boolean) {
         greeting?.let { if (it.currentTextColor != g) it.setTextColor(g) }
         poetry?.let { if (it.currentTextColor != p) it.setTextColor(p) }
         clockDivider?.setBackgroundColor(div)
         dateView?.let { if (it.currentTextColor != date) it.setTextColor(date) }
+        ampmView?.let { if (it.currentTextColor != ampm) it.setTextColor(ampm) }
+        statsView?.let { if (it.currentTextColor != st) it.setTextColor(st) }
         if (applyCalAlways || lunar) lunarDate?.let { if (it.currentTextColor != l) it.setTextColor(l) }
     }
 
@@ -595,12 +663,19 @@ internal class HeroShelfController(
     private var heroShown = false
     private var heroTargetKey: String? = null
     private var lastHeroPosition = -1
+    private var heroDarkInk = false
+    private var heroPrimaryColor = 0xFFFFFFFF.toInt()
+    private var heroMetaColor = 0xB8FFFFFF.toInt()
+    private var heroMetaStrongColor = 0xFFFFFFFF.toInt()
+    private var heroColorAnim: ValueAnimator? = null
 
     init {
         hero.forceHasOverlappingRendering(false)
         if (cinematic) {
             heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f)
             heroName.letterSpacing = -0.025f
+            heroName.setShadowLayer(6f * density, 0f, 2f * density, 0x7A000000)
+            heroMeta.setShadowLayer(4f * density, 0f, 1f * density, 0x70000000)
             heroMeta.visibility = View.INVISIBLE
             heroDots.removeAllViews()
             heroDots.addView(dotsView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (6 * density).toInt()))
@@ -609,9 +684,63 @@ internal class HeroShelfController(
         if (!cfg.dockTitle) hero.visibility = View.GONE
     }
 
+    fun applyWallpaperTone(tone: WallpaperTone, animate: Boolean) {
+        val bright = tone.isBrightHero
+        val nextPrimary: Int; val nextMeta: Int; val nextStrong: Int; val dotActive: Int; val dotIdle: Int
+        if (bright) {
+            val ink = ColorEngine.deepHarmonicInk(tone.accent)
+            nextPrimary = ColorEngine.withAlpha(ink, 0xF5)
+            nextMeta = ColorEngine.withAlpha(ink, 0xC6)
+            nextStrong = ColorEngine.withAlpha(ink, 0xFA)
+            dotActive = ColorEngine.withAlpha(ink, 0xE2)
+            dotIdle = ColorEngine.withAlpha(ink, 0x4C)
+            heroName.setShadowLayer(5.5f * density, 0f, 1f * density, 0x96FFFFFF.toInt())
+            heroMeta.setShadowLayer(4f * density, 0f, 1f * density, 0x88FFFFFF.toInt())
+        } else {
+            val titleTint = if (tone.accent == 0) 0xFFFFFFFF.toInt() else ColorEngine.luminousHarmonicTint(tone.accent, 0.16f)
+            val metaTint = if (tone.accent == 0) 0xFFFFFFFF.toInt() else ColorEngine.luminousHarmonicTint(tone.accent, 0.28f)
+            val dotTint = if (tone.accent == 0) 0xFFFFFFFF.toInt() else ColorEngine.luminousHarmonicTint(tone.accent, 0.36f)
+            nextPrimary = ColorEngine.withAlpha(titleTint, 0xFF)
+            nextMeta = ColorEngine.withAlpha(metaTint, 0xC8)
+            nextStrong = ColorEngine.withAlpha(titleTint, 0xFF)
+            dotActive = ColorEngine.withAlpha(dotTint, 0xF4)
+            dotIdle = 0x4CFFFFFF
+            heroName.setShadowLayer(6f * density, 0f, 2f * density, 0x88000000.toInt())
+            heroMeta.setShadowLayer(4.5f * density, 0f, 1f * density, 0x7A000000)
+        }
+        heroDarkInk = bright
+        heroMetaStrongColor = nextStrong
+        dotsView.setPalette(dotIdle, dotActive)
+        heroColorAnim?.cancel()
+        if (!animate) {
+            heroPrimaryColor = nextPrimary; heroMetaColor = nextMeta
+            heroName.setTextColor(nextPrimary); heroMeta.setTextColor(nextMeta)
+            recolorMetaSpan()
+            return
+        }
+        val sP = heroName.currentTextColor; val sM = heroMeta.currentTextColor
+        heroPrimaryColor = nextPrimary; heroMetaColor = nextMeta
+        heroColorAnim = MotionTransitions.animateColor(heroColorAnim, Motion.HEADER_TINT_MS) { f ->
+            heroName.setTextColor(ColorEngine.lerpArgb(sP, nextPrimary, f))
+            heroMeta.setTextColor(ColorEngine.lerpArgb(sM, nextMeta, f))
+        }
+        recolorMetaSpan()
+    }
+
+    private fun recolorMetaSpan() {
+        val current = heroMeta.text as? SpannableString ?: return
+        val spans = current.getSpans(0, current.length, ForegroundColorSpan::class.java)
+        for (span in spans) {
+            val start = current.getSpanStart(span); val end = current.getSpanEnd(span)
+            current.removeSpan(span)
+            current.setSpan(ForegroundColorSpan(heroMetaStrongColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        heroMeta.text = current
+    }
+
     fun measuredHeight(): Int = hero.measuredHeight
     fun resetOnReload() { heroShown = false; lastHeroPosition = -1; hero.alpha = 0f; dotsView.settle() }
-    fun onPause() { MotionTransitions.cancel(hero); dotsView.settle() }
+    fun onPause() { MotionTransitions.cancel(hero); heroColorAnim?.cancel(); dotsView.settle() }
 
     fun showHero(
         position: Int, dockTopInRoot: Float, adapter: AppAdapter,
@@ -620,7 +749,10 @@ internal class HeroShelfController(
     ) {
         val label = adapter.labelAt(position)
         val color = adapter.ambientColorAt(position)
-        if (backdropController.isAmbientActive() && color != 0) onAmbientHeaderAccent?.accept(color)
+        if (backdropController.isAmbientActive() && color != 0) {
+            onAmbientHeaderAccent?.accept(color)
+            applyWallpaperTone(WallpaperTone(ColorEngine.tuneAccentForHeader(color), 0f, 0f), animations && !reducedMotion)
+        }
         val y = dockTopInRoot - heroDockGap - hero.height
         val changed = !label.contentEquals(heroName.text)
         val key = adapter.keyAt(position)
@@ -682,7 +814,7 @@ internal class HeroShelfController(
             val text = context.getString(R.string.last_opened, rel)
             val line = SpannableString(text)
             val at = text.indexOf(rel)
-            if (at >= 0) line.setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), at, at + rel.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (at >= 0) line.setSpan(ForegroundColorSpan(heroMetaStrongColor), at, at + rel.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             heroMeta.text = line; heroMeta.visibility = View.VISIBLE
         }
         if (heroDotsShown) {
@@ -706,9 +838,17 @@ internal class HeroShelfController(
         private var count = 0
         private var activeIndex = 0
         private var pos = 0f
+        private var idleColor = 0x48FFFFFF
+        private var activeColor = 0xF2FFFFFF.toInt()
         private var spring: SpringAnimation? = null
 
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+        fun setPalette(idle: Int, active: Int) {
+            if (idleColor != idle || activeColor != active) {
+                idleColor = idle; activeColor = active; invalidate()
+            }
+        }
 
         fun update(nextCount: Int, nextActive: Int, animate: Boolean) {
             val c = maxOf(0, nextCount)
@@ -742,7 +882,7 @@ internal class HeroShelfController(
             for (i in 0 until count) {
                 val prox = maxOf(0f, 1f - kotlin.math.abs(pos - i))
                 val w = dotSize + (activeWidth - dotSize) * prox
-                paint.color = ColorEngine.lerpArgb(0x48FFFFFF, 0xF2FFFFFF.toInt(), prox)
+                paint.color = ColorEngine.lerpArgb(idleColor, activeColor, prox)
                 rect.set(x, top, x + w, bottom)
                 canvas.drawRoundRect(rect, radius, radius, paint)
                 x += w + gap

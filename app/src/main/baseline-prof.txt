@@ -1,4 +1,4 @@
-# Surgical ART Baseline Profile for Aura TV Launcher (v7.2 Unified Cross-Cutting Core)
+# Surgical ART Baseline Profile for Aura TV Launcher (v7.3 Visual Craft & Adaptive Typography)
 # Targets only verified cold-start, D-pad navigation, render hot paths, and Settings Drawer
 # without bloating 2 GB TV mmap page cache with cold error/setup branches.
 
@@ -60,6 +60,9 @@ Lcom/gathin/tvhome/glass/TileRimDrawable;
 HSPLcom/gathin/tvhome/glass/TileRimDrawable;->draw(Landroid/graphics/Canvas;)V
 Lcom/gathin/tvhome/glass/ColorEngine;
 HSPLcom/gathin/tvhome/glass/ColorEngine;->lerpArgb(IIF)I
+HSPLcom/gathin/tvhome/glass/ColorEngine;->deepHarmonicInk(I)I
+HSPLcom/gathin/tvhome/glass/ColorEngine;->luminousHarmonicTint(IF)I
+Lcom/gathin/tvhome/glass/WallpaperTone;
 Lcom/gathin/tvhome/glass/OpticalGlass;
 Lcom/gathin/tvhome/glass/GlassSurface;
 HSPLcom/gathin/tvhome/glass/GlassSurface;->draw(Landroid/graphics/Canvas;)V
@@ -69,6 +72,8 @@ Lcom/gathin/tvhome/glass/GlassPopupMenu;
 Lcom/gathin/tvhome/platform/AppLaunchRouter;
 Lcom/gathin/tvhome/library/AppCatalog;
 Lcom/gathin/tvhome/icons/TileArtworkEngine;
+Lcom/gathin/tvhome/icons/TileArtworkEngine$LiquidGlassCardDrawable;
+Lcom/gathin/tvhome/icons/TileArtworkEngine$BrandStudioCardDrawable;
 
 # Hero shelf, header, wallpaper & settings drawer
 Lcom/gathin/tvhome/home/HeroShelfController;

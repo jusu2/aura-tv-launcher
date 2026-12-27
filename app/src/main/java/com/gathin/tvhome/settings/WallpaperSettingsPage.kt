@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Outline
 import android.os.Build
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.EditText
@@ -12,13 +13,17 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.gathin.tvhome.Config
 import com.gathin.tvhome.R
+import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.core.postIfAlive
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.motion.Motion
+import com.gathin.tvhome.motion.MotionFeedback
 import com.gathin.tvhome.transfer.LanTransferDialog
 import com.gathin.tvhome.wallpaper.PluginWallpaperManager
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
 import com.gathin.tvhome.wallpaper.UniversalWallpaperFeedEngine
+import com.gathin.tvhome.wallpaper.WallpaperRotation
 import java.io.File
 
 /**
@@ -35,6 +40,7 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
     private lateinit var wallpaperControlsRow: View
     private lateinit var wallpaperNextAction: View
     private var localVideoController: LocalVideoSettingsController? = null
+    private var switchingFeedbackPending = false
     private var wallpaperPickGeneration = 0
     private var providerDiscoveryGeneration = 0
 
@@ -62,19 +68,34 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
         val wallpaperChoice = page.findViewById<View>(R.id.wallpaperChoice)
         wallpaperChoice.setOnClickListener { showWallpaperPicker() }
         page.findViewById<View>(R.id.wallpaperIntervalChoice).setOnClickListener { showIntervalPicker() }
-        wallpaperNextAction.setOnClickListener {
-            UniversalWallpaperEngine.broadcastRotateNext(host.activity)
-            host.toast(R.string.wallpaper_applied)
+        wallpaperNextAction.setOnClickListener { btn ->
+            MotionFeedback.play(btn, SoundEffectConstants.CLICK)
+            if (host.animations && !host.reducedMotion) {
+                btn.animate().cancel()
+                btn.scaleX = 0.96f; btn.scaleY = 0.96f
+                btn.animate().scaleX(1f).scaleY(1f).setDuration(Motion.PRESS_RELEASE_MS.toLong()).setInterpolator(Motion.DECEL_SOFT).start()
+            }
+            switchingFeedbackPending = true
+            wallpaperPreviewTitle.text = host.activity.getString(R.string.wallpaper_switching_live)
+            if (!SettingsLiveBridge.requestRotateWallpaper()) {
+                UniversalWallpaperEngine.broadcastRotateNext(host.activity)
+            }
         }
 
         localVideoController = LocalVideoSettingsController(
-            host.activity, host.choices, page.findViewById(R.id.localVideoSummary), ::activateLocalSourceNow
-        )
+            host.activity, host.choices, page.findViewById(R.id.localVideoSummary)
+        ) { fileName ->
+            WallpaperRotation.invalidateCache()
+            activateLocalSourceNow(fileName)
+        }
         page.findViewById<View>(R.id.localVideoChoice).setOnClickListener { localVideoController?.openManager() }
         page.findViewById<View>(R.id.lanTransferChoice).setOnClickListener {
             LanTransferDialog.show(
                 activity = host.activity,
-                onWallpaperReceived = { file -> activateLocalSourceNow(file.name) },
+                onWallpaperReceived = { file ->
+                    WallpaperRotation.invalidateCache()
+                    activateLocalSourceNow(file.name)
+                },
                 onConfigReceived = {
                     Config.invalidateCache()
                     host.notifyChanged(true)
@@ -115,7 +136,17 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
         if (!bound) return
         val image = wallpaperPreviewImage ?: return
         val backdrop = GlassSurface.currentBackdrop()
-        if (backdrop != null && !backdrop.isRecycled) image.setImageBitmap(backdrop) else image.setImageDrawable(null)
+        if (backdrop != null && !backdrop.isRecycled) {
+            image.setImageBitmap(backdrop)
+            if (switchingFeedbackPending) {
+                switchingFeedbackPending = false
+                wallpaperPreviewTitle.text = resolveSourceLabel(
+                    UniversalWallpaperEngine.readSource(host.choices, host.initialConfig)
+                )
+            }
+        } else {
+            image.setImageDrawable(null)
+        }
     }
 
     fun clearPreview() {
@@ -204,13 +235,20 @@ internal class WallpaperSettingsPage(private val host: SettingsPageHost) {
     }
 
     private fun selectWallpaperSource(source: String, choiceValue: String? = null, broadcast: Boolean = true) {
+        val prevSource = UniversalWallpaperEngine.readSource(host.choices, host.initialConfig)
         wallpaperPickGeneration++
         UniversalWallpaperEngine.writeSource(host.choices, source)
         host.choices.edit().apply {
             if (choiceValue != null) putString(Config.WALLPAPER_CHOICE_KEY, choiceValue) else remove(Config.WALLPAPER_CHOICE_KEY)
         }.apply()
+        // When source changed, notifyChanged(true) triggers reloadConfig(forceRotate = true) once (no double rotation!).
+        // Only trigger an explicit rotation when re-picking within the same source (e.g. pinning a specific local file).
         host.notifyChanged(true)
-        if (broadcast) UniversalWallpaperEngine.broadcastRotateNext(host.activity)
+        if (broadcast && prevSource == source) {
+            if (!SettingsLiveBridge.requestRotateWallpaper()) {
+                UniversalWallpaperEngine.broadcastRotateNext(host.activity)
+            }
+        }
         host.refreshAll(true)
     }
 
