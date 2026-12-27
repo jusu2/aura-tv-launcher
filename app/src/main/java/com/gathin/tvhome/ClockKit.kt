@@ -31,7 +31,10 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextClock
 import com.gathin.tvhome.core.AppExecutors
+import com.gathin.tvhome.glass.ClockToneTokens
 import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.DesktopToneEngine
+import com.gathin.tvhome.glass.applyTextShadow
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
@@ -176,9 +179,9 @@ class SculptedClock @JvmOverloads constructor(
     private var motionEnabled = false
     private var tinted = true
     private var gradient: Shader? = null
-    private var wallpaperAccent = 0
+    private var toneTokens: ClockToneTokens = DesktopToneEngine.resolveClock(0, false)
     private var darkInk = false
-    private var colonColor = 0x8CFFFFFF.toInt()
+    private var colonColor = toneTokens.colonColor
 
     init {
         initialized = true
@@ -187,24 +190,17 @@ class SculptedClock @JvmOverloads constructor(
 
     fun setMotionEnabled(enabled: Boolean) { motionEnabled = enabled; if (!enabled) settle() }
     fun setTinted(enabled: Boolean) { if (tinted != enabled) { tinted = enabled; invalidate() } }
-    fun setWallpaperAccent(accent: Int) = setWallpaperTone(accent, darkInk)
-    fun setWallpaperTone(accent: Int, useDarkInk: Boolean) {
-        if (wallpaperAccent != accent || darkInk != useDarkInk) {
-            wallpaperAccent = accent
-            darkInk = useDarkInk
-            val d = resources.displayMetrics.density
-            if (darkInk) {
-                val ink = ColorEngine.deepHarmonicInk(accent)
-                colonColor = ColorEngine.withAlpha(ink, 0x88)
-                setShadowLayer(7f * d, 0f, 1f * d, 0xA8FFFFFF.toInt())
-            } else {
-                colonColor = if (accent == 0) 0x8CFFFFFF.toInt()
-                else ColorEngine.withAlpha(ColorEngine.luminousHarmonicTint(accent, 0.34f), 0xA4)
-                setShadowLayer(7f * d, 0f, 2f * d, 0x8C000000.toInt())
-            }
-            updateGradient()
-            if (tinted || darkInk) invalidate()
-        }
+    fun setWallpaperAccent(accent: Int) = applyToneTokens(DesktopToneEngine.resolveClock(accent, darkInk))
+    fun setWallpaperTone(accent: Int, useDarkInk: Boolean) = applyToneTokens(DesktopToneEngine.resolveClock(accent, useDarkInk))
+
+    internal fun applyToneTokens(tokens: ClockToneTokens) {
+        if (toneTokens == tokens) return
+        toneTokens = tokens
+        darkInk = tokens.darkInk
+        colonColor = tokens.colonColor
+        applyTextShadow(tokens.shadow, resources.displayMetrics.density)
+        updateGradient()
+        if (tinted || darkInk) invalidate()
     }
 
     override fun setText(text: CharSequence?, type: BufferType?) {
@@ -238,22 +234,7 @@ class SculptedClock @JvmOverloads constructor(
 
     private fun updateGradient() {
         if (width <= 0 || height <= 0) return
-        val colors = when {
-            darkInk -> {
-                val baseInk = ColorEngine.deepHarmonicInk(wallpaperAccent)
-                intArrayOf(
-                    ColorEngine.withAlpha(baseInk, 0xF5),
-                    ColorEngine.withAlpha(ColorEngine.liftTowardsWhite(baseInk, 0.08f), 0xEB),
-                    ColorEngine.withAlpha(ColorEngine.liftTowardsWhite(baseInk, 0.16f), 0xDE)
-                )
-            }
-            wallpaperAccent == 0 -> intArrayOf(0xFFFFFFFF.toInt(), 0xFFF2F5FA.toInt(), 0xFFDCE5F2.toInt())
-            else -> intArrayOf(
-                ColorEngine.luminousHarmonicTint(wallpaperAccent, 0.16f),
-                ColorEngine.luminousHarmonicTint(wallpaperAccent, 0.34f),
-                ColorEngine.luminousHarmonicTint(wallpaperAccent, 0.50f)
-            )
-        }
+        val colors = intArrayOf(toneTokens.gradientTop, toneTokens.gradientMid, toneTokens.gradientBot)
         gradient = LinearGradient(0f, 0f, 0f, height.toFloat(), colors, null, Shader.TileMode.CLAMP)
     }
 

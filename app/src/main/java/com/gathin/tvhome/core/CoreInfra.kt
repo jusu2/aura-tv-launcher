@@ -119,7 +119,7 @@ object AtomicFiles {
 
 /** Validates remote URLs, blocks HTTPS->HTTP downgrades, and prevents loopback/link-local/cross-boundary SSRF. */
 object UrlSafety {
-    const val USER_AGENT = "AuraTVLauncher/7.3.0 (AndroidTV)"
+    const val USER_AGENT = "AuraTVLauncher/7.3.1 (AndroidTV)"
     const val DEFAULT_MAX_REDIRECTS = 5
 
     fun isSupportedRemoteUrl(rawUrl: String?): Boolean {

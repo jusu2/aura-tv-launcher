@@ -7,7 +7,9 @@ import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.glass.UiFont
 import com.gathin.tvhome.Config
+import com.gathin.tvhome.glass.DesktopToneEngine
 import com.gathin.tvhome.glass.GlassSurface
+import com.gathin.tvhome.glass.applyTextShadow
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionTransitions
 import android.animation.Animator
@@ -686,17 +688,9 @@ internal class WallpaperPlayer(
     }
 
     private fun applyCaptionTone(tone: com.gathin.tvhome.glass.WallpaperTone) {
-        val dp = context.resources.displayMetrics.density
-        if (tone.isBrightBottom) {
-            val ink = com.gathin.tvhome.glass.ColorEngine.deepHarmonicInk(tone.accent)
-            caption.setTextColor(com.gathin.tvhome.glass.ColorEngine.withAlpha(ink, 0xCC))
-            caption.setShadowLayer(4f * dp, 0f, dp, 0x88FFFFFF.toInt())
-        } else {
-            val tint = if (tone.accent == 0) 0xFFFFFFFF.toInt()
-            else com.gathin.tvhome.glass.ColorEngine.luminousHarmonicTint(tone.accent, 0.22f)
-            caption.setTextColor(com.gathin.tvhome.glass.ColorEngine.withAlpha(tint, 0xB8))
-            caption.setShadowLayer(5f * dp, 0f, dp, 0xCC000000.toInt())
-        }
+        val tokens = DesktopToneEngine.resolveCaption(tone)
+        caption.setTextColor(tokens.color)
+        caption.applyTextShadow(tokens.shadow, context.resources.displayMetrics.density)
     }
 
     private fun showVideoFallback(req: Int) {

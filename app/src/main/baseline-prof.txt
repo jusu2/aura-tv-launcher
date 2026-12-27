@@ -63,6 +63,9 @@ HSPLcom/gathin/tvhome/glass/ColorEngine;->lerpArgb(IIF)I
 HSPLcom/gathin/tvhome/glass/ColorEngine;->deepHarmonicInk(I)I
 HSPLcom/gathin/tvhome/glass/ColorEngine;->luminousHarmonicTint(IF)I
 Lcom/gathin/tvhome/glass/WallpaperTone;
+Lcom/gathin/tvhome/glass/DesktopToneEngine;
+Lcom/gathin/tvhome/glass/DesktopPalette;
+Lcom/gathin/tvhome/glass/DesktopToneCoordinator;
 Lcom/gathin/tvhome/glass/OpticalGlass;
 Lcom/gathin/tvhome/glass/GlassSurface;
 HSPLcom/gathin/tvhome/glass/GlassSurface;->draw(Landroid/graphics/Canvas;)V

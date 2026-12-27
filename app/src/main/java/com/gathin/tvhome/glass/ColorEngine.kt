@@ -273,9 +273,9 @@ internal object ColorEngine {
     fun tuneAccentForHeader(rawColor: Int): Int {
         if (rawColor == 0) return 0
         val hsv = scratch.get()!!.hsv
-        Color.colorToHSV(rawColor, hsv)
+        rgbToHsv(rawColor, hsv)
         clampAccentHsv(hsv, 0.55f, 0.82f, 0.88f)
-        return Color.HSVToColor(hsv)
+        return hsvToRgb(hsv[0], hsv[1], hsv[2])
     }
 
     fun clampAccentHsv(hsv: FloatArray, minSat: Float, maxSat: Float, minVal: Float) {

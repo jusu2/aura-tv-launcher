@@ -57,11 +57,9 @@ open class DockDecoration constructor(
     private var dotIdleColor = 0x4DFFFFFF
     private var dotActiveColor = 0xEBFFFFFF.toInt()
 
-    fun setDarkPageDots(dark: Boolean, inkArgb: Int) {
-        val nextIdle = if (dark) ColorEngine.withAlpha(inkArgb, 0x48) else 0x4DFFFFFF
-        val nextActive = if (dark) ColorEngine.withAlpha(inkArgb, 0xDC) else 0xEBFFFFFF.toInt()
-        if (dotIdleColor != nextIdle || dotActiveColor != nextActive) {
-            dotIdleColor = nextIdle; dotActiveColor = nextActive; host?.invalidate()
+    internal fun applyPageDotsTone(tokens: DockDotsToneTokens) {
+        if (dotIdleColor != tokens.idle || dotActiveColor != tokens.active) {
+            dotIdleColor = tokens.idle; dotActiveColor = tokens.active; host?.invalidate()
         }
     }
 

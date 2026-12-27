@@ -18,9 +18,9 @@ import com.gathin.tvhome.R
 import com.gathin.tvhome.SculptedClock
 import com.gathin.tvhome.SettingsLiveBridge
 import com.gathin.tvhome.SystemSettings
-import com.gathin.tvhome.glass.ColorEngine
-import com.gathin.tvhome.glass.GlassSurface
-import com.gathin.tvhome.glass.WallpaperTone
+import com.gathin.tvhome.glass.ClockToneTokens
+import com.gathin.tvhome.glass.HeaderDefaults
+import com.gathin.tvhome.glass.HeaderToneTokens
 import com.gathin.tvhome.motion.FocusMotion
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.platform.NetworkStatus
@@ -96,9 +96,10 @@ internal class HomeHeaderBinder(
 
         headerTint = HeaderTintController(
             clockView, greeting, poetry, clockDivider, dateView, lunarDate,
-            cfg.headerWhite, cfg.lunarDate, gCol, pCol, lCol,
+            cfg.lunarDate,
+            HeaderDefaults(cfg.headerWhite, gCol, pCol, lCol, ampmCol, statsCol),
             activity.findViewById(R.id.headerScrim),
-            ampmView, stats, ampmCol, statsCol
+            ampmView, stats
         )
         statsMonitor = SystemStatsMonitor(activity) { line ->
             if (cfgProvider().showStats && stats != null && !line.contentEquals(stats!!.text)) stats!!.text = line
@@ -187,21 +188,12 @@ internal class HomeHeaderBinder(
         FocusMotion.install(activity.window.decorView)
     }
 
-    fun applyWallpaperTone(tone: WallpaperTone, animate: Boolean) {
-        if (!::headerTint.isInitialized) return
-        headerTint.applyTone(tone, animate && (ui.isResumed || SettingsLiveBridge.isOverlayOpen()))
-        GlassSurface.updateAccent(tone.accent)
-    }
+    fun headerDefaults(): HeaderDefaults =
+        if (::headerTint.isInitialized) headerTint.defaults else HeaderDefaults()
 
-    fun applyAppHeaderAccent(color: Int) {
-        val cfg = cfgProvider()
-        if (color != 0) applyDynamicHeaderColor(ColorEngine.tuneAccentForHeader(color), cfg.animations && !cfg.reducedMotion)
-    }
-
-    fun applyDynamicHeaderColor(accent: Int, animate: Boolean) {
+    fun applyToneTokens(clockTokens: ClockToneTokens, headerTokens: HeaderToneTokens, accent: Int, animate: Boolean) {
         if (!::headerTint.isInitialized) return
-        headerTint.apply(accent, animate && ui.isResumed)
-        GlassSurface.updateAccent(accent)
+        headerTint.applyTokens(clockTokens, headerTokens, accent, animate && (ui.isResumed || SettingsLiveBridge.isOverlayOpen()))
     }
 
     fun onResume() {

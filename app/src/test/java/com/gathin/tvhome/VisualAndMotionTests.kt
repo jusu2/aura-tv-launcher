@@ -1,6 +1,8 @@
 package com.gathin.tvhome
 
 import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.DesktopToneEngine
+import com.gathin.tvhome.glass.HeaderDefaults
 import com.gathin.tvhome.glass.OpticalGlass
 import com.gathin.tvhome.glass.TopFade
 import com.gathin.tvhome.glass.WallpaperTone
@@ -134,6 +136,101 @@ class ColorEngineTest {
         assertTrue(TileArtworkEngine.minimalPuckRadiusPx(puckBody) > 10f)
         assertTrue(TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_BOLD, TileArtworkEngine.STYLE_LIQUID_GLASS) > glassStd)
         assertTrue(TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_COMPACT, TileArtworkEngine.STYLE_LIQUID_GLASS) < glassStd)
+    }
+}
+
+class DesktopToneEngineTest {
+    private fun rgbLuma(argb: Int): Int {
+        val r = (argb ushr 16) and 0xFF
+        val g = (argb ushr 8) and 0xFF
+        val b = argb and 0xFF
+        return (54 * r + 183 * g + 19 * b) shr 8
+    }
+
+    @Test fun cleanBrightSceneSwitchesAllSixDesktopLayersToDeepInkWithLightFrostShadow() {
+        val sunlitWheat = WallpaperTone(
+            accent = 0xFFF59E0B.toInt(),
+            topLuminance = 0.78f,
+            heroLuminance = 0.72f,
+            topDarkFraction = 0.04f,
+            heroDarkFraction = 0.06f,
+            bottomLuminance = 0.70f,
+            bottomDarkFraction = 0.05f
+        )
+        val p = DesktopToneEngine.resolve(sunlitWheat)
+        assertTrue(p.clock.darkInk)
+        assertTrue(p.header.darkInk)
+        assertTrue(p.hero.darkInk)
+        assertTrue(p.gridLabel.brightBottom)
+
+        // All foreground ink tokens stay deeply dark for WCAG AAA contrast on bright scenes.
+        assertTrue(rgbLuma(p.clock.gradientTop) < 48)
+        assertTrue(rgbLuma(p.header.greeting) < 48)
+        assertTrue(rgbLuma(p.hero.primary) < 48)
+        assertTrue(rgbLuma(p.gridLabel.darkColor) < 48)
+        assertTrue(rgbLuma(p.caption.color) < 48)
+        assertTrue(rgbLuma(p.dockDots.active) < 48)
+
+        // Heavy dark top scrim fades away and shadows flip to soft light frost halos.
+        assertTrue(p.header.scrimAlpha <= 0.06f)
+        assertEquals(0x00FFFFFF, p.clock.shadow.color and 0x00FFFFFF)
+        assertEquals(0x00FFFFFF, p.header.shadow.color and 0x00FFFFFF)
+        assertEquals(0x00FFFFFF, p.hero.titleShadow.color and 0x00FFFFFF)
+        assertEquals(0x00FFFFFF, p.caption.shadow.color and 0x00FFFFFF)
+    }
+
+    @Test fun busyMixedBrightSceneStaysLuminousWhiteOverAtmosphericScrim() {
+        val snowyForest = WallpaperTone(
+            accent = 0xFF93C5FD.toInt(),
+            topLuminance = 0.66f,
+            heroLuminance = 0.58f,
+            topDarkFraction = 0.28f,
+            heroDarkFraction = 0.30f,
+            bottomLuminance = 0.50f,
+            bottomDarkFraction = 0.25f
+        )
+        val p = DesktopToneEngine.resolve(snowyForest)
+        assertFalse(p.clock.darkInk)
+        assertFalse(p.header.darkInk)
+        assertFalse(p.hero.darkInk)
+        assertFalse(p.gridLabel.brightBottom)
+
+        assertTrue(rgbLuma(p.clock.gradientTop) > 200)
+        assertTrue(rgbLuma(p.header.greeting) > 200)
+        assertTrue(p.header.scrimAlpha >= 0.80f)
+        assertEquals(0x00000000, p.header.shadow.color and 0x00FFFFFF)
+    }
+
+    @Test fun darkAccentedSceneHarmonizesAllLayersAndHonorsHeaderWhiteOption() {
+        val aurora = WallpaperTone(
+            accent = 0xFF22C55E.toInt(),
+            topLuminance = 0.22f,
+            heroLuminance = 0.18f,
+            topDarkFraction = 0.72f,
+            heroDarkFraction = 0.78f,
+            bottomLuminance = 0.14f,
+            bottomDarkFraction = 0.82f
+        )
+        val p = DesktopToneEngine.resolve(aurora)
+        assertFalse(p.clock.darkInk)
+        // Green channel dominates in aurora-tinted porcelain clock & hero meta.
+        assertTrue(((p.clock.gradientBot ushr 8) and 0xFF) > ((p.clock.gradientBot ushr 16) and 0xFF))
+        assertTrue(((p.hero.dotActive ushr 8) and 0xFF) > ((p.hero.dotActive ushr 16) and 0xFF))
+        assertEquals(0x00000000, p.clock.shadow.color and 0x00FFFFFF)
+
+        val whiteHeader = DesktopToneEngine.resolveHeader(aurora, HeaderDefaults(headerWhite = true))
+        assertEquals(0xFFFFFFFF.toInt(), whiteHeader.greeting)
+        assertEquals(0xFFFFFFFF.toInt(), whiteHeader.date)
+        assertEquals(0xFFFFFFFF.toInt(), whiteHeader.divider)
+    }
+
+    @Test fun ambientToneForAppIsStrictlyDarkGroundAndTuned() {
+        val tone = DesktopToneEngine.ambientToneForApp(0xFF1D4ED8.toInt())
+        assertFalse(tone.isBrightTop)
+        assertFalse(tone.isBrightHero)
+        assertFalse(tone.isBrightBottom)
+        assertNotEquals(0, tone.accent)
+        assertEquals(0, DesktopToneEngine.ambientToneForApp(0).accent)
     }
 }
 

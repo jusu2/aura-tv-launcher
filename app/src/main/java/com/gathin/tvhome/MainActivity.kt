@@ -19,9 +19,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.gathin.tvhome.cards.CardPromptController
 import com.gathin.tvhome.core.AppExecutors
 import com.gathin.tvhome.core.SafeModeGuard
-import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.DesktopToneCoordinator
 import com.gathin.tvhome.glass.DockDecoration
-import com.gathin.tvhome.glass.WallpaperTone
 import com.gathin.tvhome.glass.GlassView
 import com.gathin.tvhome.glass.TopFade
 import com.gathin.tvhome.home.HeroShelfController
@@ -75,6 +74,7 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     private lateinit var backdropController: BackdropController
 
     private lateinit var header: HomeHeaderBinder
+    private lateinit var toneCoordinator: DesktopToneCoordinator
     private lateinit var chrome: HomeChromeController
     private lateinit var gridNavigator: HomeGridNavigator
     private lateinit var tileLoader: HomeTileLoader
@@ -184,14 +184,17 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
     }
 
     private fun initWallpaperListeners() {
+        toneCoordinator = DesktopToneCoordinator(
+            headerDefaults = header::headerDefaults,
+            onHeader = header::applyToneTokens,
+            onHero = heroShelf::applyToneTokens,
+            onGridLabels = { tokens -> if (::adapter.isInitialized) adapter.applyLabelTone(tokens) },
+            onDockDots = { tokens -> dockDecoration?.applyPageDotsTone(tokens) }
+        )
         wallpaperPlayer.setToneListener { tone ->
             runOnUiThread {
-                if (!isFinishing && !isDestroyed && ::header.isInitialized) {
-                    val anim = cfg.animations && !cfg.reducedMotion
-                    header.applyWallpaperTone(tone, anim)
-                    heroShelf.applyWallpaperTone(tone, anim)
-                    if (::adapter.isInitialized) adapter.applyWallpaperTone(tone)
-                    dockDecoration?.setDarkPageDots(tone.isBrightBottom, ColorEngine.deepHarmonicInk(tone.accent))
+                if (!isFinishing && !isDestroyed && ::toneCoordinator.isInitialized) {
+                    toneCoordinator.dispatch(tone, cfg.animations && !cfg.reducedMotion)
                 }
             }
         }
@@ -204,21 +207,11 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
                     cfg.animations, cfg.reducedMotion, ui.isResumed, ui.lastFocusedKey
                 )
                 if (!changed) return@runOnUiThread
+                val anim = cfg.animations && !cfg.reducedMotion
                 if (!mediaActive && backdropController.isAmbientActive() && focusPos < adapter.appCount()) {
-                    val appAccent = adapter.ambientColorAt(focusPos)
-                    val anim = cfg.animations && !cfg.reducedMotion
-                    header.applyAppHeaderAccent(appAccent)
-                    val ambientTone = WallpaperTone(ColorEngine.tuneAccentForHeader(appAccent), 0f, 0f)
-                    heroShelf.applyWallpaperTone(ambientTone, anim)
-                    adapter.applyWallpaperTone(ambientTone)
-                    dockDecoration?.setDarkPageDots(false, 0)
+                    toneCoordinator.dispatchAppAmbient(adapter.ambientColorAt(focusPos), anim)
                 } else if (mediaActive) {
-                    val tone = wallpaperPlayer.currentTone()
-                    val anim = cfg.animations && !cfg.reducedMotion
-                    header.applyWallpaperTone(tone, anim)
-                    heroShelf.applyWallpaperTone(tone, anim)
-                    adapter.applyWallpaperTone(tone)
-                    dockDecoration?.setDarkPageDots(tone.isBrightBottom, ColorEngine.deepHarmonicInk(tone.accent))
+                    toneCoordinator.dispatch(wallpaperPlayer.currentTone(), anim)
                 }
             }
         }
@@ -256,7 +249,8 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
         gridNavigator = HomeGridNavigator(
             grid, adapter, glass, focusHighlight, dockDecoration, heroShelf, header.topBarController, ui,
             { cfg }, density, pagedDock, rtlAppGrid, advancedEffects,
-            { currentFocus }, { hasWindowFocus() }, { appLibrary != null }, header::applyAppHeaderAccent
+            { currentFocus }, { hasWindowFocus() }, { appLibrary != null },
+            { color -> if (::toneCoordinator.isInitialized) toneCoordinator.dispatchAppAmbient(color, cfg.animations && !cfg.reducedMotion) }
         )
 
         reorderController = ReorderController(this, adapter, object : ReorderController.Host {

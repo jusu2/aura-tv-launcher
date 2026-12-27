@@ -2,7 +2,11 @@ package com.gathin.tvhome
 
 import com.gathin.tvhome.cards.Cards
 import com.gathin.tvhome.glass.ColorEngine
+import com.gathin.tvhome.glass.DesktopToneEngine
+import com.gathin.tvhome.glass.GridLabelToneTokens
 import com.gathin.tvhome.glass.TileRimDrawable
+import com.gathin.tvhome.glass.WallpaperTone
+import com.gathin.tvhome.glass.applyTextShadow
 import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.library.LibraryApps
 import com.gathin.tvhome.motion.LaunchMotion
@@ -134,9 +138,7 @@ open class AppAdapter internal constructor(
     private val dockBand = cfg.dockBand
     private val dockBandAll = cfg.dockBandAll
     private var dockOpacity = cfg.dockOpacity
-    private var gridBottomBright = false
-    private var gridLightLabelColor = 0xF2FFFFFF.toInt()
-    private var gridDarkLabelColor = 0xEE141820.toInt()
+    private var labelToneTokens: GridLabelToneTokens = DesktopToneEngine.resolveGridLabels(WallpaperTone.NEUTRAL_DARK)
     private val rtlAppGrid = ctx.resources.getBoolean(R.bool.rtl_app_grid)
 
     private var savedRanks: Map<String, Int> = emptyMap()
@@ -247,15 +249,9 @@ open class AppAdapter internal constructor(
         syncVisibleLabelTones()
     }
 
-    internal fun applyWallpaperTone(tone: com.gathin.tvhome.glass.WallpaperTone) {
-        val bright = tone.isBrightBottom
-        val darkInk = ColorEngine.withAlpha(ColorEngine.deepHarmonicInk(tone.accent), 0xEE)
-        val lightInk = if (tone.accent == 0) 0xF2FFFFFF.toInt()
-        else ColorEngine.withAlpha(ColorEngine.luminousHarmonicTint(tone.accent, 0.16f), 0xF4)
-        if (gridBottomBright == bright && gridDarkLabelColor == darkInk && gridLightLabelColor == lightInk) return
-        gridBottomBright = bright
-        gridDarkLabelColor = darkInk
-        gridLightLabelColor = lightInk
+    internal fun applyLabelTone(tokens: GridLabelToneTokens) {
+        if (labelToneTokens == tokens) return
+        labelToneTokens = tokens
         syncVisibleLabelTones()
     }
 
@@ -264,11 +260,10 @@ open class AppAdapter internal constructor(
 
     private fun applyHolderLabelTone(h: Holder, pos: Int) {
         val d = ctx.resources.displayMetrics.density
-        val useDarkInk = gridBottomBright && !labelSitsOverDarkDock(pos)
-        val color = if (useDarkInk) gridDarkLabelColor else gridLightLabelColor
+        val useDarkInk = labelToneTokens.brightBottom && !labelSitsOverDarkDock(pos)
+        val color = if (useDarkInk) labelToneTokens.darkColor else labelToneTokens.lightColor
         if (h.name.currentTextColor != color) h.name.setTextColor(color)
-        if (useDarkInk) h.name.setShadowLayer(4f * d, 0f, 1f * d, 0x80FFFFFF.toInt())
-        else h.name.setShadowLayer(4.5f * d, 0f, 1.2f * d, 0x96000000.toInt())
+        h.name.applyTextShadow(if (useDarkInk) labelToneTokens.darkShadow else labelToneTokens.lightShadow, d)
     }
 
     private fun syncVisibleLabelTones() {
