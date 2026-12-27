@@ -6,8 +6,6 @@ import com.gathin.tvhome.glass.HeaderDefaults
 import com.gathin.tvhome.glass.OpticalGlass
 import com.gathin.tvhome.glass.TopFade
 import com.gathin.tvhome.glass.WallpaperTone
-import com.gathin.tvhome.icons.AppCustomizationManager
-import com.gathin.tvhome.icons.TileArtworkEngine
 import com.gathin.tvhome.motion.DisplayRefreshProfile
 import com.gathin.tvhome.motion.FocusAnchor
 import com.gathin.tvhome.motion.Motion
@@ -119,23 +117,6 @@ class ColorEngineTest {
         assertTrue((skyTint and 0xFF) > ((skyTint ushr 16) and 0xFF))
         assertTrue(((skyTint ushr 16) and 0xFF) >= 180)
         assertEquals(0x80123456.toInt(), ColorEngine.withAlpha(0xFF123456.toInt(), 0x80))
-    }
-
-    @Test fun tileArtworkSculpturalAndMinimalPuckGeometryAreConsistent() {
-        assertTrue(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_LIQUID_GLASS))
-        assertTrue(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_BRAND_PLATE))
-        assertTrue(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_MINIMAL_ICON))
-        assertFalse(TileArtworkEngine.usesIconComposition(TileArtworkEngine.STYLE_BANNER_16_9))
-
-        val glassStd = TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_STANDARD, TileArtworkEngine.STYLE_LIQUID_GLASS)
-        val studioStd = TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_STANDARD, TileArtworkEngine.STYLE_BRAND_PLATE)
-        val puckBox = TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_STANDARD, TileArtworkEngine.STYLE_MINIMAL_ICON)
-        val puckBody = TileArtworkEngine.minimalPuckBodyPx(100, TileArtworkEngine.ICON_SCALE_STANDARD)
-        assertTrue("Studio poster emblem should be bolder than medallion emblem", studioStd > glassStd)
-        assertTrue("Minimal puck bitmap should exceed visible body to carry diffused shadow", puckBox > puckBody)
-        assertTrue(TileArtworkEngine.minimalPuckRadiusPx(puckBody) > 10f)
-        assertTrue(TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_BOLD, TileArtworkEngine.STYLE_LIQUID_GLASS) > glassStd)
-        assertTrue(TileArtworkEngine.iconBoxSizePx(100, TileArtworkEngine.ICON_SCALE_COMPACT, TileArtworkEngine.STYLE_LIQUID_GLASS) < glassStd)
     }
 }
 
@@ -356,37 +337,6 @@ class MotionTest {
         val tileW = 360
         val tileH = AppAdapter.tileHeightPx(tileW)
         assertEquals(tileH * 0.5f, AppAdapter.cornerRadius(tileW, 2f, 80), 0.01f)
-    }
-
-    @Test fun tileArtworkEngineResolvesStylesAndScales() {
-        assertEquals(
-            com.gathin.tvhome.icons.TileArtworkEngine.STYLE_LIQUID_GLASS,
-            com.gathin.tvhome.icons.TileArtworkEngine.resolveStyle(
-                com.gathin.tvhome.icons.TileArtworkEngine.STYLE_LIQUID_GLASS,
-                AppCustomizationManager.STYLE_DEFAULT,
-                false
-            )
-        )
-        assertEquals(
-            com.gathin.tvhome.icons.TileArtworkEngine.STYLE_BANNER_16_9,
-            com.gathin.tvhome.icons.TileArtworkEngine.resolveStyle(
-                com.gathin.tvhome.icons.TileArtworkEngine.STYLE_LIQUID_GLASS,
-                AppCustomizationManager.STYLE_BANNER_16_9,
-                false
-            )
-        )
-        assertTrue(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_LIQUID_GLASS))
-        assertTrue(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_BRAND_PLATE))
-        assertTrue(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_MINIMAL_ICON))
-        assertFalse(com.gathin.tvhome.icons.TileArtworkEngine.usesIconComposition(AppCustomizationManager.STYLE_BANNER_16_9))
-        assertTrue(
-            com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 118) >
-                com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 100)
-        )
-        assertTrue(
-            com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 100) >
-                com.gathin.tvhome.icons.TileArtworkEngine.iconBoxSizePx(200, 85)
-        )
     }
 
     @Test fun displayRefreshProfileAdaptsPhysicsFor30Hz60Hz120Hz() {

@@ -6,6 +6,7 @@ import com.gathin.tvhome.Config
 import com.gathin.tvhome.HomeKeyService
 import com.gathin.tvhome.R
 import com.gathin.tvhome.SystemSettings
+import com.gathin.tvhome.glass.ColorEngine
 import com.gathin.tvhome.glass.GlassDialogBuilder
 import com.gathin.tvhome.glass.GlassHud
 import com.gathin.tvhome.glass.GlassOverlays
@@ -22,6 +23,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -32,6 +34,7 @@ import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -58,16 +61,14 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
     class Customization {
         var label: String? = null
         var imagePath: String? = null
-        var displayStyle: Int = STYLE_DEFAULT
         var customAccent: Int = 0
-        var iconScale: Int = ICON_SCALE_DEFAULT
         var hidden: Boolean = false
         var group: String? = null
         var locked: Boolean = false
 
         internal fun isEmpty(): Boolean =
-            label == null && imagePath == null && displayStyle == STYLE_DEFAULT && customAccent == 0
-                && iconScale == ICON_SCALE_DEFAULT && !hidden && group == null && !locked
+            label == null && imagePath == null && customAccent == 0
+                && !hidden && group == null && !locked
     }
 
     private val lock = Any()
@@ -110,13 +111,8 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
         query { data[pkg]?.label?.trim()?.takeIf { it.isNotEmpty() } ?: defaultLabel }
     fun setLabel(pkg: String, label: String?): Boolean =
         mutate(pkg) { it.label = label?.trim()?.takeIf { s -> s.isNotEmpty() } }
-    fun getDisplayStyle(pkg: String): Int = query { data[pkg]?.displayStyle ?: STYLE_DEFAULT }
-    fun setDisplayStyle(pkg: String, style: Int): Boolean = mutate(pkg) { it.displayStyle = style }
     fun getCustomAccent(pkg: String): Int = query { data[pkg]?.customAccent ?: 0 }
     fun setCustomAccent(pkg: String, accent: Int): Boolean = mutate(pkg) { it.customAccent = accent }
-    fun getIconScale(pkg: String): Int = query { data[pkg]?.iconScale ?: ICON_SCALE_DEFAULT }
-    fun setIconScale(pkg: String, scalePercent: Int): Boolean =
-        mutate(pkg) { it.iconScale = scalePercent.coerceIn(70, 130) }
     fun isHidden(pkg: String): Boolean = query { data[pkg]?.hidden == true }
     fun setHidden(pkg: String, hidden: Boolean): Boolean = mutate(pkg) { it.hidden = hidden }
     fun getGroup(pkg: String): String? = query { data[pkg]?.group?.trim()?.takeIf { it.isNotEmpty() } }
@@ -198,16 +194,6 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
     companion object {
         private const val TAG = "AppCustomization"
         private const val FILE_NAME = "app_customizations.json"
-        const val STYLE_DEFAULT = 0
-        // Preserve exact historical IDs so existing saved per-app choices migrate seamlessly:
-        // 1 = Brand Studio Plate (was Adaptive Icon), 2 = 16:9 Banner, 3 = Liquid Glass (was Glass Transparent), 4 = Minimal.
-        const val STYLE_BRAND_PLATE = 1
-        const val STYLE_BANNER_16_9 = 2
-        const val STYLE_LIQUID_GLASS = 3
-        const val STYLE_MINIMAL_ICON = 4
-        const val STYLE_ADAPTIVE_ICON = STYLE_BRAND_PLATE
-        const val STYLE_GLASS_TRANSPARENT = STYLE_LIQUID_GLASS
-        const val ICON_SCALE_DEFAULT = 100
 
         @android.annotation.SuppressLint("StaticFieldLeak") // Always stores applicationContext
         @Volatile private var instance: AppCustomizationManager? = null
@@ -230,9 +216,7 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
                 root.put(pkg, JSONObject().apply {
                     if (!c.label.isNullOrEmpty()) put("label", c.label)
                     if (!c.imagePath.isNullOrEmpty()) put("imagePath", c.imagePath)
-                    if (c.displayStyle != STYLE_DEFAULT) put("displayStyle", c.displayStyle)
                     if (c.customAccent != 0) put("customAccent", c.customAccent)
-                    if (c.iconScale != ICON_SCALE_DEFAULT) put("iconScale", c.iconScale)
                     if (c.hidden) put("hidden", true)
                     if (!c.group.isNullOrEmpty()) put("group", c.group)
                     if (c.locked) put("locked", true)
@@ -253,9 +237,7 @@ class AppCustomizationManager private constructor(private val ctx: Context) {
                 val c = Customization().apply {
                     label = if (obj.has("label") && !obj.isNull("label")) obj.optString("label").takeUnless { it.isEmpty() || it == "null" } else null
                     imagePath = if (obj.has("imagePath") && !obj.isNull("imagePath")) obj.optString("imagePath").takeUnless { it.isEmpty() || it == "null" } else null
-                    displayStyle = obj.optInt("displayStyle", STYLE_DEFAULT)
                     customAccent = obj.optInt("customAccent", 0)
-                    iconScale = obj.optInt("iconScale", ICON_SCALE_DEFAULT).coerceIn(70, 130)
                     hidden = obj.optBoolean("hidden", false)
                     group = if (obj.has("group") && !obj.isNull("group")) obj.optString("group").takeUnless { it.isEmpty() || it == "null" } else null
                     locked = obj.optBoolean("locked", false)
@@ -304,7 +286,6 @@ internal class TileMenuController(
     private val appLibraryEnabled = cfg.appLibrary
     private val launcherSettingsButton = cfg.launcherSettingsButton
     private val reducedMotion = cfg.reducedMotion
-    private val uniformTiles = cfg.uniformTiles
     private var activeEditIcon: ImageView? = null
     private var activeEditKey: String? = null
 
@@ -434,7 +415,14 @@ internal class TileMenuController(
         val previewCard = view.findViewById<View>(R.id.previewCard)
         val previewBanner = view.findViewById<ImageView>(R.id.previewBanner)
         val previewIcon = view.findViewById<ImageView>(R.id.previewIcon)
-        val previewRim = TileRimDrawable(density, adapter.currentCardCornerRadiusDp()).also {
+        val radiusDp = adapter.currentCardCornerRadiusDp()
+        previewCard.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, outline: Outline) {
+                outline.setRoundRect(0, 0, v.width, v.height, minOf(radiusDp * density, v.height * 0.5f))
+            }
+        }
+        previewCard.clipToOutline = true
+        val previewRim = TileRimDrawable(density, radiusDp).also {
             it.setFocusAmount(1f)
             previewCard.foreground = it
         }
@@ -443,19 +431,14 @@ internal class TileMenuController(
         val appTitle = view.findViewById<TextView>(R.id.appTitle).apply { text = currentLabel }
         view.findViewById<TextView>(R.id.appPackage).text = pkg
         val valEditName = view.findViewById<TextView>(R.id.valEditName)
-        val valStyle = view.findViewById<TextView>(R.id.valStyle)
         val valAccent = view.findViewById<TextView>(R.id.valAccent)
         val valAccentSwatch = view.findViewById<View>(R.id.valAccentSwatch)
-        val valIconScale = view.findViewById<TextView>(R.id.valIconScale)
         val valGroup = view.findViewById<TextView>(R.id.valGroup)
         val valLock = view.findViewById<TextView>(R.id.valLock)
         val mgr = AppCustomizationManager.getInstance(activity)
 
         var previewRawBanner: Drawable? = null
-        var previewRawIcon: Drawable? = null
-        var previewCuratedIcon: Drawable? = adapter.artworkAt(position)
-        var previewMinimalIcon: Drawable? = null
-        var previewMinimalAccent = 0
+        var previewRawIcon: Drawable? = adapter.artworkAt(position)
         var autoAccent = adapter.ambientColorAt(position)
 
         fun updateAccentSwatch(accent: Int) {
@@ -472,49 +455,31 @@ internal class TileMenuController(
         }
 
         fun refreshLivePreview() {
-            val chosenStyle = mgr.getDisplayStyle(pkg)
-            val effStyle = TileArtworkEngine.resolveStyle(adapter.currentGlobalIconStyle(), chosenStyle, uniformTiles)
             val customAccent = mgr.getCustomAccent(pkg)
             val effAccent = if (customAccent != 0) customAccent else autoAccent
-            val iconScale = mgr.getIconScale(pkg)
-            val previewH = (76 * density).toInt()
-            val isMinimal = effStyle == TileArtworkEngine.STYLE_MINIMAL_ICON
-            if (isMinimal && previewRawIcon != null && (previewMinimalIcon == null || previewMinimalAccent != effAccent)) {
-                previewMinimalAccent = effAccent
-                previewMinimalIcon = TileArtworkEngine.shapeCuratedIcon(
-                    activity.resources, previewRawIcon, 192, minimalPuck = true, accentHint = effAccent
-                )
-            }
-            val puckBody = if (isMinimal) {
-                TileArtworkEngine.minimalPuckBodyPx(previewH, iconScale)
-            } else 0
             previewRim.alpha = 255
-            previewRim.setMinimalPuckBodyPx(puckBody)
             previewRim.setAccentTint(effAccent)
             updateAccentSwatch(customAccent)
-            TileArtworkEngine.bindLivePreview(
-                context = activity,
-                cardContainer = previewCard,
-                bannerView = previewBanner,
-                iconView = previewIcon,
-                effectiveStyle = effStyle,
-                accentArgb = effAccent,
-                iconScalePercent = iconScale,
-                banner = previewRawBanner,
-                curatedIcon = previewCuratedIcon,
-                minimalIcon = previewMinimalIcon,
-                cornerRadiusDp = adapter.currentCardCornerRadiusDp()
-            )
+            val banner = previewRawBanner
+            if (banner != null) {
+                previewCard.background = null
+                previewBanner.setImageDrawable(banner); previewBanner.visibility = View.VISIBLE
+                previewIcon.visibility = View.GONE
+            } else {
+                previewBanner.setImageDrawable(null); previewBanner.visibility = View.GONE
+                val plate = ColorEngine.buildTileBackdrop(
+                    previewRawIcon, if (effAccent != 0) effAccent else ColorEngine.DEFAULT_BANNER_FALLBACK, 0.62f
+                )
+                previewCard.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, plate)
+                previewIcon.setImageDrawable(previewRawIcon); previewIcon.visibility = View.VISIBLE
+            }
         }
 
-        // Load high-res banner + curated sculptural/minimal icons once so live toggles update instantly.
         AppExecutors.decode().execute {
             val pm = activity.packageManager
             val custom = mgr.getCustomDrawable(pkg, 320, 180)
             var loadedBanner: Drawable? = custom
-            var rawI: Drawable? = custom
             var loadedIcon: Drawable? = null
-            var loadedMinimal: Drawable? = null
             runCatching {
                 val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg)
                 val ri = pm.queryIntentActivities(launch, 0).firstOrNull()
@@ -531,29 +496,24 @@ internal class TileMenuController(
                             loadedBanner = ArtworkBudget.capBitmapDrawable(activity.resources, rawB, 320, 180)
                         }
                     }
-                    if (rawI == null) rawI = TileArtworkEngine.loadHighResIcon(pm, ri, activity.resources.displayMetrics.densityDpi)
-                    loadedIcon = TileArtworkEngine.shapeCuratedIcon(activity.resources, rawI, 192, minimalPuck = false)
+                    if (loadedBanner == null) {
+                        loadedIcon = ArtworkBudget.capBitmapDrawable(activity.resources, ri.loadIcon(pm), 144, 144)
+                    }
                 }
             }
-            val detectedAccent = TileArtworkEngine.extractBrandAccent(rawI ?: loadedIcon, loadedBanner)
-            val customAcc = mgr.getCustomAccent(pkg)
-            val effAcc = if (customAcc != 0) customAcc else detectedAccent
-            loadedMinimal = TileArtworkEngine.shapeCuratedIcon(activity.resources, rawI, 192, minimalPuck = true, accentHint = effAcc)
+            val detectedAccent = if (loadedBanner != null) ColorEngine.extractVividColor(loadedBanner)
+            else ColorEngine.extractDominantColor(loadedIcon)
             AppExecutors.main().post {
                 if (!dialog.isShowing) return@post
                 previewRawBanner = loadedBanner
-                previewRawIcon = rawI
-                if (loadedIcon != null) previewCuratedIcon = loadedIcon
-                if (loadedMinimal != null) { previewMinimalIcon = loadedMinimal; previewMinimalAccent = effAcc }
+                if (loadedIcon != null) previewRawIcon = loadedIcon
                 if (detectedAccent != 0) autoAccent = detectedAccent
                 refreshLivePreview()
             }
         }
 
         valEditName.text = mgr.get(pkg)?.label ?: activity.getString(R.string.reset_default)
-        valStyle.text = styleName(mgr.getDisplayStyle(pkg))
         valAccent.text = accentName(mgr.getCustomAccent(pkg))
-        valIconScale.text = iconScaleName(mgr.getIconScale(pkg))
         valGroup.text = groupDisplayName(mgr.getGroup(pkg))
         valLock.text = activity.getString(if (AppPinLock.isAppLocked(activity, pkg)) R.string.pin_status_locked else R.string.pin_status_unlocked)
         refreshLivePreview()
@@ -564,19 +524,6 @@ internal class TileMenuController(
                 valEditName.text = newName ?: activity.getString(R.string.reset_default)
                 appTitle.text = newName ?: currentLabel
                 refreshLivePreview()
-            }
-        }
-        val rowStyle = view.findViewById<View>(R.id.rowStyle)
-        rowStyle.setOnClickListener {
-            val styles = STYLE_RES.map(activity::getString).toTypedArray()
-            val curIdx = STYLE_VALUES.indexOf(mgr.getDisplayStyle(pkg)).coerceAtLeast(0)
-            showDropdownMenu(rowStyle, styles, curIdx) { chosen ->
-                val styleVal = STYLE_VALUES[chosen]
-                if (!mgr.setDisplayStyle(pkg, styleVal)) { customizationSaveFailed(); return@showDropdownMenu }
-                valStyle.text = styleName(styleVal)
-                refreshLivePreview()
-                host.reloadApps(false)
-                GlassHud.show(activity, styleName(styleVal))
             }
         }
         val rowAccent = view.findViewById<View>(R.id.rowAccent)
@@ -590,18 +537,6 @@ internal class TileMenuController(
                 refreshLivePreview()
                 host.reloadApps(false)
                 GlassHud.show(activity, accentName(accent))
-            }
-        }
-        val rowIconScale = view.findViewById<View>(R.id.rowIconScale)
-        rowIconScale.setOnClickListener {
-            val labels = ICON_SCALE_RES.map(activity::getString).toTypedArray()
-            val curIdx = ICON_SCALES.indexOf(mgr.getIconScale(pkg)).let { if (it >= 0) it else 1 }
-            showDropdownMenu(rowIconScale, labels, curIdx) { chosen ->
-                val scale = ICON_SCALES[chosen]
-                if (!mgr.setIconScale(pkg, scale)) { customizationSaveFailed(); return@showDropdownMenu }
-                valIconScale.text = iconScaleName(scale)
-                refreshLivePreview()
-                host.reloadApps(false)
             }
         }
         val rowGroup = view.findViewById<View>(R.id.rowGroup)
@@ -675,16 +610,6 @@ internal class TileMenuController(
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    private fun styleName(style: Int): String {
-        val idx = STYLE_VALUES.indexOf(style)
-        return activity.getString(if (idx >= 0) STYLE_RES[idx] else R.string.style_default)
-    }
-
-    private fun iconScaleName(scale: Int): String {
-        val idx = ICON_SCALES.indexOf(scale)
-        return if (idx >= 0) activity.getString(ICON_SCALE_RES[idx]) else "${scale}%"
-    }
-
     private fun accentName(accent: Int): String {
         val idx = ACCENTS.indexOf(accent)
         return if (idx >= 0) activity.getString(ACCENT_RES[idx]) else "#${Integer.toHexString(accent).uppercase(Locale.ROOT)}"
@@ -752,30 +677,6 @@ internal class TileMenuController(
         GlassHud.show(activity, R.string.customization_save_failed, long = true)
 
     companion object {
-        private val STYLE_VALUES = intArrayOf(
-            AppCustomizationManager.STYLE_DEFAULT,
-            AppCustomizationManager.STYLE_LIQUID_GLASS,
-            AppCustomizationManager.STYLE_BRAND_PLATE,
-            AppCustomizationManager.STYLE_BANNER_16_9,
-            AppCustomizationManager.STYLE_MINIMAL_ICON
-        )
-        private val STYLE_RES = intArrayOf(
-            R.string.style_default,
-            R.string.style_liquid_glass,
-            R.string.style_brand_plate,
-            R.string.style_banner_16_9,
-            R.string.style_minimal_icon
-        )
-        private val ICON_SCALES = intArrayOf(
-            TileArtworkEngine.ICON_SCALE_COMPACT,
-            TileArtworkEngine.ICON_SCALE_STANDARD,
-            TileArtworkEngine.ICON_SCALE_BOLD
-        )
-        private val ICON_SCALE_RES = intArrayOf(
-            R.string.icon_scale_compact,
-            R.string.icon_scale_standard,
-            R.string.icon_scale_bold
-        )
         private val ACCENTS = intArrayOf(0, 0xFFFFFFFF.toInt(), 0xFF00E5FF.toInt(), 0xFFFFD700.toInt(), 0xFFFF2D55.toInt(), 0xFFAF52DE.toInt(), 0xFF30D158.toInt())
         private val ACCENT_RES = intArrayOf(
             R.string.accent_auto, R.string.accent_white, R.string.accent_cyan, R.string.accent_gold,

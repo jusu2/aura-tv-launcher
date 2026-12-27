@@ -49,7 +49,7 @@ internal class HomeSystemMonitors(
         fun onRotateWallpaperRequested()
         fun onNetworkStatus(status: NetworkStatus)
         fun hasWifiNoInternetTint(): Boolean
-        fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?, iconStyle: Int?)
+        fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?)
         fun applyHotReload(nextCfg: Config, diff: SettingsDiff, newRevision: Long)
         fun applyVisualDelta(nextCfg: Config, dock: Boolean, radius: Boolean, wallpaper: Boolean)
         fun recreateActivity()
@@ -230,8 +230,7 @@ internal class HomeSystemMonitors(
         val prefs = activity.getSharedPreferences(Config.SETTINGS_NAME, Context.MODE_PRIVATE)
         val dockOp = if (prefs.contains(Config.DOCK_OPACITY_KEY)) prefs.getInt(Config.DOCK_OPACITY_KEY, cfg.dockOpacity) else null
         val radiusDp = if (prefs.contains(Config.KEY_CARD_RADIUS)) Config.cardCornerRadiusDp(prefs.getInt(Config.KEY_CARD_RADIUS, cfg.cardCornerRadius)) else null
-        val iconStyle = if (prefs.contains(Config.KEY_ICON_STYLE)) prefs.getInt(Config.KEY_ICON_STYLE, cfg.iconStyle) else null
-        host.applyLivePrefsPreview(dockOp, radiusDp, iconStyle)
+        host.applyLivePrefsPreview(dockOp, radiusDp)
 
         val seq = ++ui.liveSettingsSeq
         val app = activity.applicationContext

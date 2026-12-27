@@ -13,7 +13,6 @@ import com.gathin.tvhome.LatestTaskExecutor
 import com.gathin.tvhome.OpenOnStart
 import com.gathin.tvhome.R
 import com.gathin.tvhome.glass.GlassDialogBuilder
-import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.motion.Motion
 import com.gathin.tvhome.motion.MotionFeedback
 import com.gathin.tvhome.wallpaper.UniversalWallpaperEngine
@@ -64,13 +63,10 @@ internal class AppearanceMotionPages(
         private set
     var cardFocusScale: Float = 1f
         private set
-    var iconStyle: Int = Config.DEFAULT_ICON_STYLE
-        private set
 
     private var appearanceBound = false
     private val columnChoices = arrayOfNulls<TextView>(4)
     private val rowChoices = arrayOfNulls<TextView>(4)
-    private val iconStyleChoices = arrayOfNulls<TextView>(4)
     private lateinit var dockTransparencyValue: TextView
     private lateinit var dockTransparencyTrack: InlineStepperTrackView
     private lateinit var cardCornerRadiusValue: TextView
@@ -94,7 +90,6 @@ internal class AppearanceMotionPages(
         cardCornerRadius = c.cardCornerRadius
         cardSpacing = c.cardSpacing
         cardFocusScale = c.cardFocusScale
-        iconStyle = c.iconStyle
     }
 
     fun appearanceSummary(): String {
@@ -117,20 +112,8 @@ internal class AppearanceMotionPages(
         bindChoiceButtons(page, intArrayOf(R.id.rows0, R.id.rows1, R.id.rows2, R.id.rows3),
             rowChoices, 0, Config.ROWS_BELOW_DOCK_KEY, { rowsBelowDock }) { rowsBelowDock = it }
 
-        intArrayOf(R.id.iconStyleGlass, R.id.iconStylePlate, R.id.iconStyleBanner, R.id.iconStyleMinimal).forEachIndexed { i, id ->
-            val styleVal = ICON_STYLE_VALUES[i]
-            iconStyleChoices[i] = page.findViewById<TextView>(id).apply {
-                setOnClickListener {
-                    if (iconStyle != styleVal) {
-                        iconStyle = styleVal
-                        host.choices.edit().putInt(Config.KEY_ICON_STYLE, styleVal).apply()
-                        host.notifyChanged(true); host.refreshAll(true)
-                    }
-                }
-            }
-        }
         if (host.activity.resources.getBoolean(R.bool.rtl_app_grid)) {
-            reverseRow(columnChoices); reverseRow(rowChoices); reverseRow(iconStyleChoices)
+            reverseRow(columnChoices); reverseRow(rowChoices)
         }
 
         dockTransparencyValue = page.findViewById(R.id.dockTransparencyValue)
@@ -154,7 +137,8 @@ internal class AppearanceMotionPages(
 
         cardCornerRadiusValue = page.findViewById(R.id.cardCornerRadiusValue)
         cardCornerRadiusTrack = page.findViewById(R.id.cardCornerRadiusTrack)
-        bindInlineStepper(page.findViewById(R.id.cardCornerRadiusChoice), cardCornerRadiusTrack,
+        val radiusRow = page.findViewById<View>(R.id.cardCornerRadiusChoice)
+        bindInlineStepper(radiusRow, cardCornerRadiusTrack,
             { cardCornerRadius }, 5, 0, 100, { v ->
                 if (cardCornerRadius != v) {
                     cardCornerRadius = v
@@ -175,7 +159,7 @@ internal class AppearanceMotionPages(
             }, ::showCardSpacingPicker)
 
         refreshAppearance(false)
-        return iconStyleChoices[0] ?: dockRow
+        return radiusRow
     }
 
     fun bindMotion(page: View): View {
@@ -229,7 +213,6 @@ internal class AppearanceMotionPages(
     private fun refreshAppearance(anim: Boolean) {
         columnChoices.forEachIndexed { i, v -> v?.isSelected = columns == i + 4 }
         rowChoices.forEachIndexed { i, v -> v?.isSelected = rowsBelowDock == i }
-        iconStyleChoices.forEachIndexed { i, v -> v?.isSelected = iconStyle == ICON_STYLE_VALUES[i] }
 
         val transparency = 100 - dockOpacity
         dockTransparencyValue.text = host.activity.getString(R.string.drawer_percent_fmt, transparency)
@@ -351,17 +334,11 @@ internal class AppearanceMotionPages(
     }
 
     companion object {
-        private val ICON_STYLE_VALUES = intArrayOf(
-            AppCustomizationManager.STYLE_LIQUID_GLASS,
-            AppCustomizationManager.STYLE_BRAND_PLATE,
-            AppCustomizationManager.STYLE_BANNER_16_9,
-            AppCustomizationManager.STYLE_MINIMAL_ICON
-        )
         val CHOICE_KEYS = arrayOf(
             Config.KEY_COLUMNS, Config.ROWS_BELOW_DOCK_KEY, Config.KEY_ANIMATIONS, Config.KEY_ADVANCED_EFFECTS,
             Config.WALLPAPER_CHOICE_KEY, Config.DOCK_OPACITY_KEY, UniversalWallpaperEngine.KEY_WALLPAPER_SOURCE,
             Config.KEY_CARD_RADIUS, Config.KEY_CARD_SPACING, Config.KEY_CARD_FOCUS_SCALE,
-            Config.KEY_ICON_STYLE, OpenOnStart.KEY
+            OpenOnStart.KEY
         )
         val RESET_KEYS = CHOICE_KEYS + UniversalWallpaperEngine.KEY_ROTATION_INTERVAL
     }

@@ -74,9 +74,6 @@ Lcom/gathin/tvhome/glass/GlassHud;
 Lcom/gathin/tvhome/glass/GlassPopupMenu;
 Lcom/gathin/tvhome/platform/AppLaunchRouter;
 Lcom/gathin/tvhome/library/AppCatalog;
-Lcom/gathin/tvhome/icons/TileArtworkEngine;
-Lcom/gathin/tvhome/icons/TileArtworkEngine$LiquidGlassCardDrawable;
-Lcom/gathin/tvhome/icons/TileArtworkEngine$BrandStudioCardDrawable;
 
 # Hero shelf, header, wallpaper & settings drawer
 Lcom/gathin/tvhome/home/HeroShelfController;

@@ -7,5 +7,4 @@
     <item name="motion_drawer_x" type="id" />
     <item name="motion_page_x" type="id" />
     <item name="glass_hud_view" type="id" />
-    <item name="tile_focus_puck_px" type="id" />
 </resources>

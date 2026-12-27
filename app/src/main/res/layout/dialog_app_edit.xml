@@ -137,29 +137,6 @@
                         android:duplicateParentState="true" />
                 </LinearLayout>
 
-                <!-- Card Style Row -->
-                <LinearLayout
-                    android:id="@+id/rowStyle"
-                    style="@style/AppEditRow"
-                    android:layout_height="40dp"
-                    android:layout_marginBottom="4dp">
-                    <TextView
-                        android:textAppearance="@style/TextAppearance.Aura"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/edit_display_style"
-                        android:textColor="@drawable/pill_text"
-                        android:duplicateParentState="true" />
-                    <TextView
-                        android:textAppearance="@style/TextAppearance.Aura.Caption"
-                        android:id="@+id/valStyle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@drawable/pill_text_dim"
-                        android:duplicateParentState="true" />
-                </LinearLayout>
-
                 <!-- Accent Color Row -->
                 <LinearLayout
                     android:id="@+id/rowAccent"
@@ -183,29 +160,6 @@
                     <TextView
                         android:textAppearance="@style/TextAppearance.Aura.Caption"
                         android:id="@+id/valAccent"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@drawable/pill_text_dim"
-                        android:duplicateParentState="true" />
-                </LinearLayout>
-
-                <!-- Icon Size Scale Row -->
-                <LinearLayout
-                    android:id="@+id/rowIconScale"
-                    style="@style/AppEditRow"
-                    android:layout_height="40dp"
-                    android:layout_marginBottom="4dp">
-                    <TextView
-                        android:textAppearance="@style/TextAppearance.Aura"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/edit_icon_scale"
-                        android:textColor="@drawable/pill_text"
-                        android:duplicateParentState="true" />
-                    <TextView
-                        android:textAppearance="@style/TextAppearance.Aura.Caption"
-                        android:id="@+id/valIconScale"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textColor="@drawable/pill_text_dim"

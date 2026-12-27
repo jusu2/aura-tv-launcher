@@ -373,7 +373,7 @@ object HeroArt {
     }
 }
 
-/** Zero-allocation jewel-cut inner Fresnel hairline bevel for app tiles (supports concentric 1:1 minimal pucks). */
+/** Zero-allocation jewel-cut inner Fresnel hairline bevel for app tiles. */
 internal class TileRimDrawable(private val density: Float, private var cornerRadiusDp: Int) : Drawable() {
     private val strokeW = 0.9f * density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
@@ -385,22 +385,13 @@ internal class TileRimDrawable(private val density: Float, private var cornerRad
     private var rimAlpha = 255
     private var focusAmount = 0f
     private var accentArgb = 0
-    private var minimalPuckBodyPx = 0
-
-    fun setMinimalPuckBodyPx(bodyPx: Int) {
-        val clamped = maxOf(0, bodyPx)
-        if (minimalPuckBodyPx == clamped) return
-        minimalPuckBodyPx = clamped
-        updateGeometry(bounds)
-        invalidateSelf()
-    }
 
     fun setCornerRadiusDp(dp: Int) {
         if (cornerRadiusDp == dp) return
         cornerRadiusDp = dp
         val b = bounds
         if (!b.isEmpty) {
-            updateGeometry(b)
+            radiusPx = maxOf(0f, AppAdapter.cornerRadius(b.width(), density, cornerRadiusDp) - strokeW * 0.5f)
             invalidateSelf()
         }
     }
@@ -435,30 +426,17 @@ internal class TileRimDrawable(private val density: Float, private var cornerRad
         )
     }
 
-    private fun updateGeometry(bounds: Rect) {
+    override fun onBoundsChange(bounds: Rect) {
         if (bounds.isEmpty) return
         val half = strokeW * 0.5f
-        if (minimalPuckBodyPx > 0) {
-            val s = minOf(minimalPuckBodyPx.toFloat(), minOf(bounds.width(), bounds.height()).toFloat())
-            val cx = bounds.exactCenterX()
-            val cy = bounds.exactCenterY()
-            rect.set(cx - s * 0.5f + half, cy - s * 0.5f + half, cx + s * 0.5f - half, cy + s * 0.5f - half)
-            radiusPx = maxOf(0f, com.gathin.tvhome.icons.TileArtworkEngine.minimalPuckRadiusPx(s.toInt()) - half)
-        } else {
-            rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
-            radiusPx = maxOf(0f, AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp) - half)
-        }
+        rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+        radiusPx = maxOf(0f, AppAdapter.cornerRadius(bounds.width(), density, cornerRadiusDp) - half)
         rebuildShader()
     }
 
-    override fun onBoundsChange(bounds: Rect) = updateGeometry(bounds)
-
     override fun draw(canvas: Canvas) {
         if (rimAlpha <= 0 || rect.width() <= 0f || rect.height() <= 0f) return
-        val factor = if (minimalPuckBodyPx > 0) focusAmount * 0.65f else (0.62f + 0.38f * focusAmount)
-        val a = Math.round(rimAlpha * factor)
-        if (a <= 0) return
-        paint.alpha = a
+        paint.alpha = Math.round(rimAlpha * (0.62f + 0.38f * focusAmount))
         canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
     }
 

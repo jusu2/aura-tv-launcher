@@ -1,6 +1,6 @@
-# Aura TV Launcher (v7.3.1)
+# Aura TV Launcher (v7.3.2)
 
-Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, sculptural Apple-grade tile & icon craft, instant single-pass 4K wallpaper switching, per-region luminance-adaptive desktop typography, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
+Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launcher engineered for silky 10-foot remote physics, Linear-RGB optical Liquid Glass UI, pure native 16:9 TV banners, instant single-pass 4K wallpaper switching, centralized luminance-adaptive desktop typography, anti-brick safety, and minimal memory footprint on low-RAM streaming hardware (Chromecast with Google TV, Android TV / Google TV boxes).
 
 ## Core Engineering Highlights
 
@@ -13,7 +13,7 @@ Ultra-lightweight, bare-metal **Kotlin 2.0 + Rust Native Core** Android TV launc
 - **Linear-RGB Optical Color & Global Motion Engine (`glass/` + `motion/`)**:
   - `ColorEngine`: 5 KiB static IEC 61966-2-1 sRGB ↔ Linear-RGB LUT (0 float ops, 0 heap allocs per frame) so complementary hue glides (e.g. red ↔ cyan) stay physically luminous without midpoint greying.
   - `MotionEngine`: Hardware refresh-rate adaptive physics (`DisplayRefreshProfile`: `LOW_30HZ` / `STANDARD_60HZ` / `HIGH_120HZ` synced on launch & AFR resume), harmonic spring lock, and zero-`.withLayer()` `MotionTransitions` with zero hardcoded durations outside `motion/`.
-- **Sculptural Tile & Optical Emblem Engine (`com.gathin.tvhome.icons.TileArtworkEngine`)**: Automatic white-sticker stripping for both `AdaptiveIconDrawable` and legacy PNG icons (e.g. YouTube, Google Play), alpha-preserving 3-pass diffused Gaussian contact shadows, 4 physically distinct zero-FBO styles (`Liquid Glass` smoked crystal + machined frosted medallion, `Studio Brand Poster` jewel-toned cinema grading, `Original 16:9 Banner`, and `Minimal Floating` 1:1 backlit squircle pucks with concentric `FocusHighlight` morphing), full `0..50 dp` corner radius, and a live-preview Edit App dialog.
+- **Pure Native 16:9 TV Banners & Clean Bannerless Fallback (`AppAdapter` + `ColorEngine`)**: Displays authentic official 16:9 TV banners cleanly at full clarity, with a restrained Rust-extracted gradient plate for bannerless apps, `0..50 dp` live corner radius, and a clean Edit App dialog (custom name, highlight glow color, group, PIN lock, hide/reset).
 - **Instant Wallpaper Switching & Centralized Adaptive Typography (`wallpaper/` + `glass/ColorEngine` + `glass/DesktopToneEngine`)**: Dedicated interactive-priority `AppExecutors.wallpaper()` fast-lane, single-pass decode with RAM downscale + 240 ms smooth dual-layer crossfade, 3-source active visual Carousel (never blank), cached local/Bing/plugin metadata + next-image prefetch, live video preview behind the Settings drawer, and `DesktopToneEngine` / `DesktopToneCoordinator` as the single source of truth resolving immutable typography & shadow tokens for all six desktop layers (Clock, Header, Hero, Grid Labels, Wallpaper Caption, Dock Page Dots) with zero hardcoded view colors.
 - **Single-Source-of-Truth Rust Native Core (`libaura_engine.so`)**:
   - Zero EGL contexts, zero extra threads, compiled with `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, linking only `libjnigraphics.so`, `libdl.so`, `libc.so`.

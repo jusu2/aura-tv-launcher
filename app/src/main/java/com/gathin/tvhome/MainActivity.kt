@@ -351,17 +351,12 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             override fun onRotateWallpaperRequested() = wallpaperPlayer.rotateNextNow()
             override fun onNetworkStatus(status: NetworkStatus) = header.applyNetworkStatus(status)
             override fun hasWifiNoInternetTint() = header.hasWifiNoInternetTint()
-            override fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?, iconStyle: Int?) {
+            override fun applyLivePrefsPreview(dockOpacity: Int?, cardRadiusDp: Int?) {
                 if (dockOpacity != null) {
                     dockDecoration?.setOpacity(dockOpacity)
                     if (::adapter.isInitialized) adapter.setDockOpacity(dockOpacity)
                 }
                 if (cardRadiusDp != null) applyCardCornerRadiusDp(cardRadiusDp)
-                if (iconStyle != null && ::adapter.isInitialized && iconStyle != adapter.currentGlobalIconStyle()) {
-                    adapter.setGlobalIconStyle(iconStyle)
-                    tileLoader.reloadApps(false)
-                    grid.post { focusHighlight.refitNow() }
-                }
             }
             override fun applyHotReload(nextCfg: Config, diff: SettingsDiff, newRevision: Long) =
                 applyHotReloadSettings(nextCfg, diff, newRevision)
@@ -404,11 +399,6 @@ open class MainActivity : Activity(), AppAdapter.TileListener {
             adapter.setDockOpacity(nextCfg.dockOpacity)
         }
         if (diff.cardCornerRadiusChanged) applyCardCornerRadiusDp(Config.cardCornerRadiusDp(nextCfg.cardCornerRadius))
-        if (diff.iconStyleChanged) {
-            adapter.setGlobalIconStyle(nextCfg.iconStyle)
-            tileLoader.reloadApps(false)
-            grid.post { focusHighlight.refitNow() }
-        }
         if (diff.wallpaperChanged) wallpaperPlayer.reloadConfig(nextCfg, sourceChanged)
     }
 

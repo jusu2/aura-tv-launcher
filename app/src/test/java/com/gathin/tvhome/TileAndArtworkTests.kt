@@ -1,6 +1,5 @@
 package com.gathin.tvhome
 
-import com.gathin.tvhome.icons.AppCustomizationManager
 import com.gathin.tvhome.wallpaper.WallpaperRotation
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -122,7 +121,7 @@ class TileArtworkPreservationTest {
         assertTrue(AppAdapter.sameTileContent(oldEntry, newEntry))
     }
 
-    @Test fun invalidatesPreservedArtworkWhenStyleOrFixedAccentChanges() {
+    @Test fun invalidatesPreservedArtworkWhenFixedAccentChanges() {
         val oldEntry = AppAdapter.Entry(
             AppAdapter.Entry.APP,
             "SmartTube",
@@ -130,20 +129,8 @@ class TileArtworkPreservationTest {
             "org.smarttube.stable/.Main",
             0
         ).apply {
-            artworkStyle = AppCustomizationManager.STYLE_DEFAULT
             ambient = 0xFFFF0000.toInt()
             artworkState = ArtworkLoadState(true)
-        }
-
-        val restyled = AppAdapter.Entry(
-            AppAdapter.Entry.APP,
-            "SmartTube",
-            "org.smarttube.stable",
-            "org.smarttube.stable/.Main",
-            0
-        ).apply {
-            artworkStyle = AppCustomizationManager.STYLE_ADAPTIVE_ICON
-            artworkState = ArtworkLoadState(false)
         }
 
         val recolored = AppAdapter.Entry(
@@ -153,15 +140,13 @@ class TileArtworkPreservationTest {
             "org.smarttube.stable/.Main",
             0xFF00E5FF.toInt()
         ).apply {
-            artworkStyle = AppCustomizationManager.STYLE_DEFAULT
             artworkState = ArtworkLoadState(false)
         }
 
-        AppAdapter.preserveArtwork(listOf(oldEntry), listOf(restyled, recolored))
+        AppAdapter.preserveArtwork(listOf(oldEntry), listOf(recolored))
 
-        assertFalse(restyled.artworkState.ready())
         assertFalse(recolored.artworkState.ready())
-        assertFalse(AppAdapter.sameTileContent(oldEntry, restyled))
+        assertFalse(AppAdapter.sameTileContent(oldEntry, recolored))
     }
 
     @Test fun hasAnyMediaDetectsValidMediaAndIgnoresTmpOrEmptyFiles() {
